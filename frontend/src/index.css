@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+/* Class-based dark mode, scoped to whichever element carries `.dark` (used by the console) */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Shared form control used across auth and enrolment screens */
+@layer components {
+  .input {
+    @apply w-full bg-gray-100 rounded-lg px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#A8D235] disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+}
+
+/* AL-IHSAN Console — "blueprint" wireframe aesthetic: hairline borders, square
+   corners, small corner brackets on cards/dialogs/primary buttons. */
+.console-root {
+  font-family: "Barlow", system-ui, sans-serif;
+}
+.console-root h1,
+.console-root h2,
+.console-root h3,
+.console-root h4,
+.console-root h5,
+.console-root h6 {
+  font-family: "Barlow Condensed", system-ui, sans-serif;
+  font-weight: 600;
+}
+.console-corner {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  pointer-events: none;
+}
+.console-corner::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 0;
+  width: 1px;
+  height: 100%;
+  background: currentColor;
+  opacity: 0.4;
+}
+.console-corner::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 0;
+  width: 100%;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.4;
+}
+.console-corner.tl {
+  top: -6px;
+  left: -6px;
+}
+.console-corner.tr {
+  top: -6px;
+  right: -6px;
+}
+.console-corner.bl {
+  bottom: -6px;
+  left: -6px;
+}
+.console-corner.br {
+  bottom: -6px;
+  right: -6px;
+}
