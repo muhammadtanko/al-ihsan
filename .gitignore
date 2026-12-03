@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Secrets: real environment files stay out of git; the *.example files are committed.
+.env
+.env.*
+!.env.example
