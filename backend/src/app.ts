@@ -24,6 +24,7 @@ import userRoutes from "./routes/user.route";
 
 export function createApp() {
   const app = express();
+  app.set("trust proxy", "loopback, uniquelocal"); // the website's nginx; so the audit log shows real addresses
   app.use(cors({ origin: config.corsOrigins, exposedHeaders: ["Content-Disposition"] }));
   app.use("/api/v1/export", exportRoutes()); // parses its own, larger body
   app.use(express.json());

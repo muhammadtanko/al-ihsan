@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: ${POSTGRES_DB:-al_ihsan_platform}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432" # this machine only, never the internet
     volumes:
       - al_ihsan_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -40,20 +40,20 @@ services:
     volumes:
       - al_ihsan_uploads:/app/uploads
     ports:
-      - "${BACKEND_PORT:-4000}:4000"
+      - "127.0.0.1:${BACKEND_PORT:-4000}:4000" # this machine only; visitors go through the website
 
   frontend:
     build:
       context: ./frontend
       args:
-        VITE_API_URL: ${VITE_API_URL:-http://localhost:4000/api/v1}
-        VITE_SHOW_DEMO_ACCOUNTS: ${VITE_SHOW_DEMO_ACCOUNTS:-true}
+        VITE_API_URL: ${VITE_API_URL:-/api/v1}
+        VITE_SHOW_DEMO_ACCOUNTS: ${VITE_SHOW_DEMO_ACCOUNTS:-false}
     container_name: al_ihsan_frontend
     restart: unless-stopped
     depends_on:
       - backend
     ports:
-      - "${FRONTEND_PORT:-8080}:81"
+      - "${FRONTEND_PORT:-8080}:80" # nginx listens on 80 inside; set FRONTEND_PORT to change the public port
 
 volumes:
   al_ihsan_pgdata:

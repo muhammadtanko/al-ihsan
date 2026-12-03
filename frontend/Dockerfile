@@ -10,7 +10,7 @@ RUN npm ci
 COPY . .
 
 # Baked into the static bundle at build time (Vite inlines import.meta.env.VITE_*).
-ARG VITE_API_URL=http://localhost:4000/api/v1
+ARG VITE_API_URL=/api/v1
 ENV VITE_API_URL=$VITE_API_URL
 
 # Lists the seeded demo logins on the console sign-in page; set to false for real deployments.
