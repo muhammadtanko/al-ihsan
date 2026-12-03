@@ -1,10 +1,12 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronRight, Search } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useConsoleData } from "../data/ConsoleDataContext";
 import { useConsoleAuth } from "../auth/ConsoleAuthContext";
 import { fmtN, statusTone, type Tone } from "../data/utils";
-import { Input, ModuleHeader, Panel, Select, Table, Tag, Td, Th } from "../components/blueprint";
+import { ModuleHeader, Panel, Table, Tag, Td, Th } from "../components/blueprint";
+import { ExportButton } from "../components/ExportButton";
+import { distinct, FilterSelect, matches, PeriodFilter, SearchFilter, usePeriod } from "../components/Filters";
 import { ClaimDetailModal } from "../components/dialogs";
 import type { ClaimStatus } from "../types";
 
@@ -29,43 +31,54 @@ const DOT: Partial<Record<Tone, string>> = {
 };
 
 export default function ClaimsPage() {
-  const { claims, claimView, facilities, loading } = useConsoleData();
+  const { claims, claimView, facilities, plans, loading } = useConsoleData();
   const { user } = useConsoleAuth();
   const navigate = useNavigate();
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [facilityId, setFacilityId] = useState("");
   const [search, setSearch] = useState("");
+  const [planId, setPlanId] = useState("");
+  const [reviewer, setReviewer] = useState("");
+  const period = usePeriod();
 
   const canReview = user?.role === "administrator" || user?.role === "medical-officer";
   const canPay = user?.role === "administrator";
 
   const all = useMemo(() => claims.map((c) => claimView(c.id)!), [claims, claimView]);
 
-  const counts = useMemo(() => {
-    const byStatus = (s: ClaimStatus) => all.filter((c) => c.status === s).length;
-    return {
-      all: all.length,
-      Submitted: byStatus("Submitted"),
-      "Under Review": byStatus("Under Review"),
-      Approved: byStatus("Approved"),
-      Paid: byStatus("Paid"),
-      Rejected: byStatus("Rejected"),
-    } satisfies Record<Filter, number>;
-  }, [all]);
-
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return all.filter(
-      (c) =>
-        (filter === "all" || c.status === filter) &&
-        (!facilityId || c.facId === facilityId) &&
-        (!q || [c.id, c.name, c.kad, c.facName, c.dx, c.linked].some((v) => v.toLowerCase().includes(q))),
-    );
-  }, [all, filter, facilityId, search]);
+  // Everything but the status, so the count beside each status describes the current view.
+  const inView = all.filter(
+    (c) =>
+      period.includes(c.createdIso) &&
+      (!facilityId || c.facId === facilityId) &&
+      (!planId || c.planId === planId) &&
+      (!reviewer || c.reviewedBy === reviewer) &&
+      matches(search, [c.id, c.name, c.kad, c.facName, c.dx, c.linked]),
+  );
+  const rows = inView.filter((c) => filter === "all" || c.status === filter);
+  const byStatus = (s: ClaimStatus) => inView.filter((c) => c.status === s).length;
+  const counts: Record<Filter, number> = {
+    all: inView.length,
+    Submitted: byStatus("Submitted"),
+    "Under Review": byStatus("Under Review"),
+    Approved: byStatus("Approved"),
+    Paid: byStatus("Paid"),
+    Rejected: byStatus("Rejected"),
+  };
 
   const total = rows.reduce((a, c) => a + c.amount, 0);
-  const filtered = filter !== "all" || !!facilityId || !!search.trim();
+  const filtered = rows.length !== all.length;
+  const shownFilters = [
+    period.mode !== "all" && period.label,
+    facilityId && facilities.find((f) => f.id === facilityId)?.name,
+    filter !== "all" && filter,
+    planId && plans.find((p) => p.id === planId)?.name,
+    reviewer && `decided by ${reviewer}`,
+    search.trim() && `search "${search.trim()}"`,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <div className="space-y-3">
@@ -73,10 +86,11 @@ export default function ClaimsPage() {
         n="04"
         title="Claims Management"
         description="Submitted → Under Review → Approved / Rejected → Paid. Clinical decisions happen in the review queue; payment is recorded here. Click a claim to open it."
+        action={<ExportButton dataset="claims" ids={rows.map((c) => c.id)} filters={shownFilters} />}
       />
 
       <Panel className="p-3">
-        <div className="flex flex-wrap items-end justify-between gap-3 mb-3">
+        <div className="mb-3">
           <div className="inline-flex flex-wrap border border-[#2E324D]/20" role="group" aria-label="Status">
             {FILTERS.map((f) => {
               const dot = f.value === "all" ? null : DOT[statusTone(f.value)];
@@ -98,31 +112,13 @@ export default function ClaimsPage() {
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Select
-              value={facilityId}
-              onChange={(e) => setFacilityId(e.target.value)}
-              aria-label="Facility"
-              className="sm:w-56"
-            >
-              <option value="">All facilities</option>
-              {facilities.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.name}
-                </option>
-              ))}
-            </Select>
-            <div className="relative w-full sm:w-64">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
-              <Input
-                className="pl-8"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search ref, name, number, service"
-                aria-label="Search claims"
-              />
-            </div>
-          </div>
+        </div>
+        <div className="flex flex-wrap items-end gap-3 mb-3">
+          <PeriodFilter period={period} label="Submitted in" />
+          <FilterSelect label="Facility" all="All facilities" value={facilityId} onChange={setFacilityId} options={facilities.map((f) => ({ value: f.id, label: f.name }))} className="w-56" />
+          <FilterSelect label="Plan" all="All plans" value={planId} onChange={setPlanId} options={plans.map((p) => ({ value: p.id, label: p.name }))} />
+          <FilterSelect label="Decided by" all="Anyone" value={reviewer} onChange={setReviewer} options={distinct(all.map((c) => c.reviewedBy))} />
+          <SearchFilter value={search} onChange={setSearch} placeholder="Ref, name, number, service" />
         </div>
 
         {rows.length === 0 ? (

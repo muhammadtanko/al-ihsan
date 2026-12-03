@@ -1,6 +1,13 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../connections/prisma.conn";
-import { approvedClaimsQuerySchema, transactionsQuerySchema, type ApprovedClaimsQuery, type TransactionsQuery } from "../models/report.model";
+import {
+  approvedClaimsQuerySchema,
+  facilitySummaryQuerySchema,
+  transactionsQuerySchema,
+  type ApprovedClaimsQuery,
+  type FacilitySummaryQuery,
+  type TransactionsQuery,
+} from "../models/report.model";
 import { transactionDto } from "../utils/mappers";
 import { notFound } from "../utils/errors";
 import { toCsv } from "../utils/csv";
@@ -16,7 +23,10 @@ class ReportController {
       throw notFound("Facility not found");
     }
     const where: Prisma.ClaimWhereInput = {
-      status: { in: ["Approved", "Paid"] },
+      status: query.status ?? { in: ["Approved", "Paid"] },
+      ...(query.q && {
+        OR: (["id", "name", "kad", "dx", "linked"] as const).map((field) => ({ [field]: { contains: query.q, mode: "insensitive" as const } })),
+      }),
       reviewedAt: { not: null, ...(query.from && { gte: query.from }), ...(query.to && { lt: query.to }) },
       ...(query.facilityId && { facilityId: query.facilityId }),
     };
@@ -104,7 +114,8 @@ class ReportController {
       })
     )
       .map(transactionDto)
-      .filter((t) => !query.direction || t.direction.toLowerCase() === query.direction);
+      .filter((t) => !query.direction || t.direction.toLowerCase() === query.direction)
+      .filter((t) => !query.q || [t.ref, t.who, t.claimId].some((v) => v?.toLowerCase().includes(query.q!.toLowerCase())));
 
     const sum = (list: { amount: number }[]) => list.reduce((a, r) => a + r.amount, 0);
     const confirmed = rows.filter((r) => r.status === "Confirmed");
@@ -152,6 +163,93 @@ class ReportController {
     ];
     const range = query.from || query.to ? `-${DAY(query.from ?? null) || "start"}_to_${DAY(query.to ?? null) || "now"}` : "-all-time";
     return { body: toCsv(lines), filename: `transactions${query.direction ? `-${query.direction}` : ""}${range}.csv` };
+  }
+
+  // Codes and claims for each facility in each month, counted by the day they were created.
+  private async facilitySummary(query: FacilitySummaryQuery) {
+    const created = (query.from || query.to) && { createdAt: { ...(query.from && { gte: query.from }), ...(query.to && { lt: query.to }) } };
+    const id = query.facilityId;
+    if (id && !(await prisma.facility.findUnique({ where: { id } }))) throw notFound("Facility not found");
+    const [facilities, requests, claims] = await Promise.all([
+      prisma.facility.findMany({ select: { id: true, name: true, code: true } }),
+      prisma.codeRequest.findMany({
+        where: { ...created, ...(id && { OR: [{ refFacilityId: id }, { recvFacilityId: id }] }) },
+        select: { createdAt: true, status: true, refFacilityId: true, recvFacilityId: true },
+      }),
+      prisma.claim.findMany({
+        where: { ...created, ...(id && { facilityId: id }) },
+        select: { createdAt: true, status: true, amount: true, facilityId: true },
+      }),
+    ]);
+
+    const zero = () => ({
+      codesRequested: 0, codesApproved: 0, codesRejected: 0, codesPending: 0, codesReceived: 0,
+      claimsSubmitted: 0, claimsApproved: 0, claimsRejected: 0, claimsAmount: 0, approvedAmount: 0, paidAmount: 0,
+    });
+    const month = (d: Date) => new Date(d.getTime() - query.tz * 60_000).toISOString().slice(0, 7);
+    const cells = new Map<string, ReturnType<typeof zero> & { month: string; facilityId: string }>();
+    const cell = (m: string, facilityId: string) => {
+      const key = `${m}|${facilityId}`;
+      if (!cells.has(key)) cells.set(key, { month: m, facilityId, ...zero() });
+      return cells.get(key)!;
+    };
+
+    for (const r of requests) {
+      const m = month(r.createdAt);
+      if (!id || r.refFacilityId === id) {
+        const c = cell(m, r.refFacilityId); // requests count for the facility that asked
+        c.codesRequested += 1;
+        if (r.status === "Approved") c.codesApproved += 1;
+        else if (r.status === "Rejected") c.codesRejected += 1;
+        else c.codesPending += 1;
+      }
+      if (!id || r.recvFacilityId === id) cell(m, r.recvFacilityId).codesReceived += 1;
+    }
+    for (const claim of claims) {
+      const c = cell(month(claim.createdAt), claim.facilityId);
+      c.claimsSubmitted += 1;
+      c.claimsAmount += claim.amount;
+      if (claim.status === "Approved" || claim.status === "Paid") {
+        c.claimsApproved += 1;
+        c.approvedAmount += claim.amount;
+      }
+      if (claim.status === "Paid") c.paidAmount += claim.amount;
+      if (claim.status === "Rejected") c.claimsRejected += 1;
+    }
+
+    const rate = (approved: number, rejected: number) => (approved + rejected ? Math.round((approved / (approved + rejected)) * 100) : null);
+    const rows = [...cells.values()]
+      .map((c) => {
+        const f = facilities.find((x) => x.id === c.facilityId);
+        return { ...c, facilityName: f?.name ?? "—", facilityCode: f?.code ?? "—", codeApprovalRate: rate(c.codesApproved, c.codesRejected) };
+      })
+      .sort((a, b) => b.month.localeCompare(a.month) || a.facilityName.localeCompare(b.facilityName));
+
+    const totals = rows.reduce((t, r) => {
+      (Object.keys(t) as (keyof typeof t)[]).forEach((k) => (t[k] += r[k]));
+      return t;
+    }, zero());
+
+    return { rows, totals: { ...totals, codeApprovalRate: rate(totals.codesApproved, totals.codesRejected) } };
+  }
+
+  async facilitySummaryReport(rawQuery: unknown) {
+    return ok(await this.facilitySummary(facilitySummaryQuerySchema.parse(rawQuery)));
+  }
+
+  async facilitySummaryCsv(rawQuery: unknown) {
+    const query = facilitySummaryQuerySchema.parse(rawQuery);
+    const { rows, totals } = await this.facilitySummary(query);
+    const figures = (r: typeof totals) => [
+      r.codesRequested, r.codesApproved, r.codesRejected, r.codesPending, r.codeApprovalRate, r.codesReceived,
+      r.claimsSubmitted, r.claimsApproved, r.claimsRejected, r.claimsAmount, r.approvedAmount, r.paidAmount,
+    ];
+    const body = toCsv([
+      ["Month", "Facility", "Facility code", "Codes requested", "Codes approved", "Codes rejected", "Codes pending", "Code approval %", "Codes received", "Claims submitted", "Claims approved", "Claims rejected", "Claimed (NGN)", "Approved (NGN)", "Paid (NGN)"],
+      ...rows.map((r) => [r.month, r.facilityName, r.facilityCode, ...figures(r)]),
+      ["Total", "", "", ...figures(totals)],
+    ]);
+    return { body, filename: `facility-monthly-summary-${new Date().toISOString().slice(0, 10)}.csv` };
   }
 }
 

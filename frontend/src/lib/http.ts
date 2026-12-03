@@ -63,7 +63,8 @@ async function send(path: string, { method = "GET", body, form }: RequestOptions
   }
 
   // A rejected token on a signed-in session means it expired or was revoked.
-  if (res.status === 401 && token) {
+  // (Not if the token has been replaced since this request was sent.)
+  if (res.status === 401 && token && tokenStore.get() === token) {
     tokenStore.clear();
     window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
   }
@@ -92,10 +93,18 @@ export const http = {
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
   upload: <T>(path: string, form: FormData) => request<T>(path, { method: "POST", form }),
 
+  // An authenticated file as a Blob, for showing private pictures on screen.
+  async blob(path: string): Promise<Blob> {
+    const res = await send(path);
+    if (!res.ok) throw new ApiError(res.status, `Request failed (${res.status})`);
+    return res.blob();
+  },
+
   // Authenticated file download (documents are private, so a plain link wouldn't carry the token).
   // The file is saved under the name the server gives it, or `filename` if it gives none.
-  async download(path: string, filename: string) {
-    const res = await send(path);
+  // With a `body` the request is a POST (e.g. an export of a long list of ids).
+  async download(path: string, filename: string, body?: unknown) {
+    const res = await send(path, body === undefined ? undefined : { method: "POST", body });
     if (!res.ok) {
       let message = `Download failed (${res.status})`;
       try {

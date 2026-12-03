@@ -107,10 +107,23 @@ export function computeKpi(items: Item[], now = Date.now()): ReviewerKpi {
 
 const select = { status: true, createdAt: true, reviewStartedAt: true, reviewedAt: true } as const;
 
-export async function reviewerKpis(userId: string): Promise<ReviewerKpis> {
+export interface Window {
+  from?: Date; // inclusive
+  to?: Date; // exclusive
+}
+
+// With a window, only decisions made inside it are counted; what the officer has in
+// hand right now is always shown.
+export async function reviewerKpis(userId: string, window: Window = {}): Promise<ReviewerKpis> {
+  const where = {
+    reviewedById: userId,
+    ...((window.from || window.to) && {
+      OR: [{ reviewedAt: null }, { reviewedAt: { ...(window.from && { gte: window.from }), ...(window.to && { lt: window.to }) } }],
+    }),
+  };
   const [codes, claims] = await Promise.all([
-    prisma.codeRequest.findMany({ where: { reviewedById: userId }, select }),
-    prisma.claim.findMany({ where: { reviewedById: userId }, select }),
+    prisma.codeRequest.findMany({ where, select }),
+    prisma.claim.findMany({ where, select }),
   ]);
   return { codes: computeKpi(codes), claims: computeKpi(claims) };
 }

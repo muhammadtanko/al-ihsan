@@ -4,6 +4,14 @@ import { CONSOLE_ROLES } from "../utils/access";
 export const USER_STATUSES = ["Active", "On leave", "Disabled"] as const;
 export const setStatusSchema = z.object({ status: z.enum(USER_STATUSES) });
 
+// bcrypt only looks at the first 72 bytes, so longer passwords are refused rather than silently cut.
+export const setPasswordSchema = z.object({
+  password: z
+    .string()
+    .min(6, "Password must be at least 6 characters")
+    .refine((p) => Buffer.byteLength(p) <= 72, "Password must be 72 characters or fewer"),
+});
+
 export const registerUserSchema = z
   .object({
     name: z.string().trim().optional(),

@@ -2,7 +2,7 @@
 // happens from HR / Staff; their pages are managed in Access Control.
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { http } from "../../lib/http";
+import { http, tokenStore } from "../../lib/http";
 import { useConsoleAuth } from "../auth/ConsoleAuthContext";
 import type { ConsoleRole, ConsoleUser } from "../types";
 
@@ -48,6 +48,18 @@ export function useSetUserStatus() {
     mutationFn: ({ id, status }: { id: string; status: ManagedUser["status"] }) =>
       http.patch<ManagedUser>(`/user/${id}/status`, { status }),
     onSuccess: () => qc.invalidateQueries({ queryKey: USERS_QUERY_KEY }),
+  });
+}
+
+// An administrator sets a new password for anyone. The person is signed out elsewhere;
+// when it's your own, the fresh token that comes back keeps this session going.
+export function useSetPassword() {
+  return useMutation({
+    mutationFn: async ({ id, password }: { id: string; password: string }) => {
+      const res = await http.patch<ManagedUser & { token: string | null }>(`/user/${id}/password`, { password });
+      if (res.token) tokenStore.set(res.token);
+      return res;
+    },
   });
 }
 

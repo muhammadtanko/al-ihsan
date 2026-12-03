@@ -1,3 +1,4 @@
+import { windowSchema } from "../models/report.model";
 import { prisma } from "../connections/prisma.conn";
 import { enrolleeStatus, EXPIRY_WARNING_DAYS } from "../utils/enrollee-status";
 import { ok } from "../utils/http";
@@ -19,7 +20,8 @@ interface Row {
 // Numbers behind the console dashboard.
 class AnalyticsController {
   // How each medical officer is doing: every medical officer, plus anyone else who has decided something.
-  async reviewers() {
+  async reviewers(rawQuery: unknown = {}) {
+    const window = windowSchema.parse(rawQuery);
     const people = await prisma.user.findMany({
       where: {
         OR: [{ role: "medical-officer" }, { reviewedRequests: { some: {} } }, { reviewedClaims: { some: {} } }],
@@ -27,7 +29,7 @@ class AnalyticsController {
       orderBy: { name: "asc" },
       select: { id: true, name: true, role: true, status: true, title: true },
     });
-    const rows = await Promise.all(people.map(async (p) => ({ ...p, ...(await reviewerKpis(p.id)) })));
+    const rows = await Promise.all(people.map(async (p) => ({ ...p, ...(await reviewerKpis(p.id, window)) })));
     return ok(rows);
   }
 

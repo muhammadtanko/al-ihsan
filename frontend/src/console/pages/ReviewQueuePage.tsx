@@ -5,6 +5,11 @@ import { useConsoleData, type ClaimView, type RequestView } from "../data/Consol
 import { isReqId, statusTone } from "../data/utils";
 import { useToast } from "../components/Toast";
 import { Button, FieldLabel, Modal, ModuleHeader, Panel, Table, Tag, Td, Textarea, Th } from "../components/blueprint";
+import { RequestDecision, summarise, type Choices } from "../components/RequestDecision";
+import { RequestItems } from "../components/RequestItems";
+import { ExportButton } from "../components/ExportButton";
+import { FilterSelect, matches, PeriodFilter, SearchFilter, usePeriod } from "../components/Filters";
+import { SupportingDocuments } from "../components/dialogs";
 
 type QueueEntry = RequestView | ClaimView;
 
@@ -32,11 +37,13 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
   const [rejOpen, setRejOpen] = useState(false);
   const [rej, setRej] = useState("");
   const [busy, setBusy] = useState<"start" | "approve" | "reject" | null>(null);
+  const [choices, setChoices] = useState<Choices>({});
 
   // Each item opens fresh: no leftover rejection text from the last one.
   useEffect(() => {
     setRejOpen(false);
     setRej("");
+    setChoices({});
   }, [id]);
 
   const doStart = async () => {
@@ -67,6 +74,40 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
     toast("Rejected — reason recorded and audit-logged.");
   };
 
+  // A code request is decided investigation by investigation: any approval issues a
+  // code; rejecting every one rejects the request.
+  const deciding = !!sel && sel.isReq && sel.canDecide;
+  const tally = sel?.isReq ? summarise(sel.items, choices) : null;
+
+  const submitDecision = async () => {
+    if (!sel || !sel.isReq || !tally || tally.undecided > 0) return;
+    const reasonFor = (itemId: string) => choices[itemId]?.reason.trim() || undefined;
+    if (tally.approved === 0) {
+      setBusy("reject");
+      const done = await reject(sel.id, "", sel.items.map((i) => ({ id: i.id, reason: reasonFor(i.id) })));
+      setBusy(null);
+      if (done) toast("Rejected — reasons recorded and audit-logged.");
+      return;
+    }
+    setBusy("approve");
+    const res = await approve(
+      sel.id,
+      sel.items.map((i) => ({ id: i.id, approved: choices[i.id]!.approved!, reason: reasonFor(i.id) })),
+    );
+    setBusy(null);
+    if (res) toast(`Approved ${tally.approved} of ${sel.items.length} — code ${res.code} allocated.`);
+  };
+
+  const decisionLabel = !tally
+    ? ""
+    : tally.undecided > 0
+      ? `Decide each investigation (${tally.undecided} left)`
+      : tally.rejected === 0
+        ? "Approve all — generate code"
+        : tally.approved === 0
+          ? "Reject request"
+          : `Approve ${tally.approved}, reject ${tally.rejected} — generate code`;
+
   const doCopy = async () => {
     if (!sel || !sel.isReq || !sel.response) return;
     try {
@@ -82,7 +123,7 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
       {sel && (
         <>
           <div className="flex items-center gap-2 flex-wrap pr-2">
-            <Tag tone={sel.isReq ? "accent-2" : "neutral"}>{sel.isReq ? "CODE REQUEST" : "CLAIM"}</Tag>
+            <Tag tone={sel.isReq ? "accent-2" : "neutral"}>{sel.isReq ? "PRE AUTHORISATION CODE REQUEST" : "CLAIM"}</Tag>
             <h2 className="font-mono text-xl text-[#2E324D] m-0">{sel.id}</h2>
             <Tag tone={sel.tone}>{sel.status}</Tag>
           </div>
@@ -108,10 +149,6 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
                 <div>
                   <FieldLabel>Diagnosis</FieldLabel>
                   <div>{sel.dx}</div>
-                </div>
-                <div>
-                  <FieldLabel>Investigation / procedure</FieldLabel>
-                  <div>{sel.proc}</div>
                 </div>
                 <div>
                   <FieldLabel>Referring → Receiving</FieldLabel>
@@ -183,13 +220,19 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
             </div>
           )}
 
-          {sel.isReq && (
-            <div className="flex items-center gap-2 mt-4 px-3 py-2 border border-black/10 bg-gray-50 flex-wrap">
-              <span className="text-[11px] uppercase tracking-wide text-gray-500">Coverage check</span>
-              <Tag tone={sel.coverage.tone}>{sel.coverage.label}</Tag>
-              <span className="text-[11px] text-gray-500 ml-auto">auto-match, heuristic — doctor decides</span>
-            </div>
-          )}
+          {sel.isClaim && <SupportingDocuments claimId={sel.id} docs={sel.docs} />}
+
+          {sel.isReq &&
+            (deciding ? (
+              <RequestDecision items={sel.items} choices={choices} onChange={setChoices} />
+            ) : (
+              <div className="mt-4">
+                <FieldLabel>
+                  Investigations / procedures{sel.partial ? ` — ${sel.partial}` : ""}
+                </FieldLabel>
+                <RequestItems items={sel.items} />
+              </div>
+            ))}
 
           {rejOpen && (
             <div className="mt-3 border border-black/10 p-3">
@@ -249,7 +292,7 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
                   )}
                 </div>
               </div>
-              <div className="font-mono text-[13px] mt-2 text-[#2E324D]">{sel.response}</div>
+              <div className="font-mono text-[13px] mt-2 text-[#2E324D] whitespace-pre-line">{sel.response}</div>
               <div className="text-[11px] text-gray-500 mt-1.5">
                 Components are stored individually and as this rendered string.
               </div>
@@ -287,13 +330,23 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
                 {busy === "start" ? "Starting…" : "Start review"}
               </Button>
             )}
-            {sel.canDecide && !rejOpen && (
+            {deciding && tally && (
+              <Button
+                variant={tally.undecided === 0 && tally.approved === 0 ? "danger" : "primary"}
+                onClick={submitDecision}
+                loading={busy === "approve" || busy === "reject"}
+                disabled={tally.undecided > 0}
+              >
+                {decisionLabel}
+              </Button>
+            )}
+            {sel.isClaim && sel.canDecide && !rejOpen && (
               <>
                 <Button variant="danger" onClick={() => setRejOpen(true)} disabled={busy !== null}>
                   Reject…
                 </Button>
                 <Button variant="primary" onClick={doApprove} loading={busy === "approve"}>
-                  {busy === "approve" ? "Approving…" : sel.isReq ? "Approve — generate code" : "Approve claim"}
+                  {busy === "approve" ? "Approving…" : "Approve claim"}
                 </Button>
               </>
             )}
@@ -311,7 +364,7 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
 type Kind = "requests" | "claims";
 
 export default function ReviewQueuePage() {
-  const { requests, claims, requestView, claimView, loading } = useConsoleData();
+  const { requests, claims, facilities, requestView, claimView, loading } = useConsoleData();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get("select"));
   // Code requests and claims are reviewed separately; a link to one claim opens on the claims.
@@ -331,7 +384,29 @@ export default function ReviewQueuePage() {
     }),
     [requests, claims, requestView, claimView],
   );
-  const queueItems: QueueEntry[] = waiting[kind];
+  const period = usePeriod();
+  const [facilityId, setFacilityId] = useState("");
+  const [status, setStatus] = useState("");
+  const [search, setSearch] = useState("");
+  // The filters apply to both tabs, so each tab's count shows what it would list.
+  const narrow = (list: QueueEntry[]) =>
+    list.filter(
+      (q) =>
+        period.includes(q.createdIso) &&
+        (!facilityId || (q.isReq ? q.refId === facilityId || q.recvId === facilityId : q.facId === facilityId)) &&
+        matches(search, [q.id, q.name, q.kad, q.dx, q.isReq ? q.proc : q.facName]),
+    );
+  const filtered = { requests: narrow(waiting.requests), claims: narrow(waiting.claims) };
+  const queueItems: QueueEntry[] = filtered[kind].filter((q) => !status || q.status === status);
+  const shownFilters = [
+    "review queue",
+    period.mode !== "all" && period.label,
+    facilityId && facilities.find((f) => f.id === facilityId)?.name,
+    status,
+    search.trim() && `search "${search.trim()}"`,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   const open = (id: string) => setSelectedId(id);
   const close = () => {
@@ -344,7 +419,7 @@ export default function ReviewQueuePage() {
   };
 
   const TABS: { value: Kind; label: string }[] = [
-    { value: "requests", label: "Code requests" },
+    { value: "requests", label: "Pre authorisation code requests" },
     { value: "claims", label: "Claims submission" },
   ];
 
@@ -353,7 +428,7 @@ export default function ReviewQueuePage() {
       <ModuleHeader
         n="03"
         title="Doctor's Review Queue"
-        description="Switch between code requests and claims — click an item to review it against the enrollee's plan, then approve or reject."
+        description="Switch between pre authorisation code requests and claims — click an item to review it against the enrollee's plan, then approve or reject."
       />
 
       <Panel className="p-3">
@@ -366,27 +441,40 @@ export default function ReviewQueuePage() {
                   key={t.value}
                   type="button"
                   aria-pressed={on}
-                  onClick={() => setKind(t.value)}
+                  onClick={() => {
+                    setKind(t.value);
+                    setStatus(""); // the two queues have different statuses
+                  }}
                   className={`px-3.5 py-1.5 text-sm font-semibold border-r border-[#2E324D]/20 last:border-r-0 ${
                     on ? "bg-[#2E324D] text-white" : "bg-white text-[#2E324D] hover:bg-black/5"
                   }`}
                 >
-                  {t.label} <span className="opacity-70 font-normal">{waiting[t.value].length}</span>
+                  {t.label} <span className="opacity-70 font-normal">{filtered[t.value].length}</span>
                 </button>
               );
             })}
           </div>
-          <span className="text-[11px] text-gray-500">
-            {queueItems.length} awaiting decision
+          <span className="flex items-center gap-3">
+            <span className="text-[11px] text-gray-500">{queueItems.length} awaiting decision</span>
+            <ExportButton dataset={kind} ids={queueItems.map((q) => q.id)} filters={shownFilters} />
           </span>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-3 mb-3">
+          <PeriodFilter period={period} label="Submitted in" />
+          <FilterSelect label="Facility" all="All facilities" value={facilityId} onChange={setFacilityId} options={facilities.map((f) => ({ value: f.id, label: f.name }))} className="w-56" />
+          <FilterSelect label="Status" all="Any waiting" value={status} onChange={setStatus} options={[kind === "requests" ? "Pending" : "Submitted", "Under Review"]} className="w-36" />
+          <SearchFilter value={search} onChange={setSearch} placeholder="Ref, name, number, service" />
         </div>
 
         {queueItems.length === 0 ? (
           <div className="py-10 text-center text-sm text-gray-500">
             {loading
               ? "Loading the queue…"
+              : waiting[kind].length > 0
+                ? "Nothing in the queue matches these filters."
               : kind === "requests"
-                ? "No code requests awaiting review."
+                ? "No pre authorisation code requests awaiting review."
                 : "No claims awaiting review."}
           </div>
         ) : (
@@ -417,7 +505,7 @@ export default function ReviewQueuePage() {
                   }}
                   tabIndex={0}
                   title="Click to review"
-                  aria-label={`Review ${q.isReq ? "code request" : "claim"} ${q.id} for ${q.name}`}
+                  aria-label={`Review ${q.isReq ? "pre authorisation code request" : "claim"} ${q.id} for ${q.name}`}
                   className="group cursor-pointer transition-colors hover:bg-[#A8D235]/20 focus:bg-[#A8D235]/20 focus:outline-none"
                 >
                   <Td mono>{q.id}</Td>
@@ -441,6 +529,9 @@ export default function ReviewQueuePage() {
                   <Td className="text-xs text-gray-500 whitespace-nowrap">{q.isReq ? q.createdAt : q.date}</Td>
                   <Td>
                     <Tag tone={q.tone}>{q.status}</Tag>
+                    {q.isReq && q.items.length > 1 && (
+                      <div className="text-[11px] text-gray-500 mt-0.5 whitespace-nowrap">{q.items.length} investigations</div>
+                    )}
                   </Td>
                   <Td right>
                     <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#5d7416] opacity-60 group-hover:opacity-100 group-focus:opacity-100">

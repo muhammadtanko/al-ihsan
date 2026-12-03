@@ -30,6 +30,8 @@ export const SCREENS = [
   "access",
   "approved-claims",
   "audit",
+  "activities",
+  "reports",
 ] as const;
 export type ScreenId = (typeof SCREENS)[number];
 
@@ -37,7 +39,7 @@ export const ROLE_SCREENS: Record<ConsoleRole, ScreenId[]> = {
   administrator: [...SCREENS],
   "desk-officer": ["requests", "enrollees"],
   "medical-officer": ["queue", "claims"],
-  "hr-staff": [],
+  "hr-staff": ["activities"],
   "finance-officer": [],
   // Code requests (their own) and claims.
   facility: ["requests", "facility-portal"],

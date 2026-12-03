@@ -5,9 +5,11 @@ import { useConsoleAuth } from "../auth/ConsoleAuthContext";
 import { useConsoleData } from "../data/ConsoleDataContext";
 import { useToast } from "./Toast";
 import { ProofPicker } from "./ProofPicker";
-import { fmtDay, fmtN, statusTone } from "../data/utils";
+import { daysToExpirySoon, expiresIn, fmtDay, fmtN, statusTone } from "../data/utils";
 import type { ClaimDocument } from "../types";
 import { Button, DialogActions, DialogTitle, FieldLabel, Modal, Panel, Tag } from "./blueprint";
+import { EnrolleePhoto } from "./EnrolleePhoto";
+import { RequestItems } from "./RequestItems";
 
 async function copyText(text: string, toast: (msg: string) => void) {
   try {
@@ -62,9 +64,9 @@ export function RequestDetailModal({
               <FieldLabel>Diagnosis</FieldLabel>
               <div>{rd.dx}</div>
             </div>
-            <div>
-              <FieldLabel>Procedure</FieldLabel>
-              <div>{rd.proc}</div>
+            <div className="col-span-2">
+              <FieldLabel>Investigations / procedures{rd.partial ? ` — ${rd.partial}` : ""}</FieldLabel>
+              <RequestItems items={rd.items} />
             </div>
             <div className="col-span-2">
               <FieldLabel>Route</FieldLabel>
@@ -104,7 +106,7 @@ export function RequestDetailModal({
                   )}
                 </div>
               </div>
-              <div className="font-mono text-[13px] mt-2 text-[#2E324D]">{rd.response}</div>
+              <div className="font-mono text-[13px] mt-2 text-[#2E324D] whitespace-pre-line">{rd.response}</div>
             </div>
           )}
 
@@ -134,6 +136,20 @@ export function RequestDetailModal({
         </>
       )}
     </Modal>
+  );
+}
+
+// The documents a facility sent with a claim — shown wherever a claim is looked at or decided.
+export function SupportingDocuments({ claimId, docs }: { claimId: string; docs: ClaimDocument[] }) {
+  const supporting = docs.filter((d) => d.kind !== "payment-proof");
+  return (
+    <div className="mt-4">
+      <FieldLabel>Supporting documents</FieldLabel>
+      {supporting.length === 0 && <p className="text-xs text-gray-400 py-1">No documents attached.</p>}
+      {supporting.map((d) => (
+        <DocRow key={d.id} claimId={claimId} doc={d} />
+      ))}
+    </div>
   );
 }
 
@@ -210,7 +226,6 @@ export function ClaimDetailModal({
   // Files picked for one claim never carry over to another.
   useEffect(() => setProofFiles([]), [claimId]);
 
-  const supporting = cd?.docs.filter((d) => d.kind !== "payment-proof") ?? [];
   const proofs = cd?.docs.filter((d) => d.kind === "payment-proof") ?? [];
 
   return (
@@ -247,7 +262,7 @@ export function ClaimDetailModal({
               <div className="text-xl font-semibold">{cd.amountFmt}</div>
             </div>
             <div>
-              <FieldLabel>Linked code request</FieldLabel>
+              <FieldLabel>Linked pre authorisation code request</FieldLabel>
               <div className="font-mono">{cd.linked}</div>
             </div>
             <div className="sm:col-span-3">
@@ -274,13 +289,7 @@ export function ClaimDetailModal({
             </div>
           )}
 
-          <div className="mt-4">
-            <FieldLabel>Documents</FieldLabel>
-            {supporting.length === 0 && <p className="text-xs text-gray-400 py-1">No documents attached.</p>}
-            {supporting.map((d) => (
-              <DocRow key={d.id} claimId={cd.id} doc={d} />
-            ))}
-          </div>
+          <SupportingDocuments claimId={cd.id} docs={cd.docs} />
 
           {(cd.status === "Paid" || (canPay && cd.status === "Approved")) && (
             <div className="mt-4 border border-teal-300 bg-teal-50/50 p-3">
@@ -433,22 +442,35 @@ export function EnrolleeDetailModal({ enrolleeId, onClose }: { enrolleeId: strin
   const e = enrolleeId ? enrolleeView(enrolleeId) : null;
   const states: string[] = ["Pending Payment", "Active", "Expiring", "Expired"];
   const web = e?.source === "Website";
+  const daysLeft = daysToExpirySoon(e?.expiresAt);
 
   return (
     <Modal open={!!e} onClose={onClose} width="680px">
       {e && (
         <>
-          <div className="flex items-center gap-2 mb-1 flex-wrap">
-            <DialogTitle>{e.name}</DialogTitle>
-            <span className="mt-[-8px] flex gap-1.5">
-              <Tag tone={e.tone}>{e.status}</Tag>
-              <Tag tone="outline">{web ? "Website" : "KADCHMA"}</Tag>
-            </span>
+          <div className="flex items-start gap-4">
+            <EnrolleePhoto id={e.id} name={e.name} hasPhoto={e.hasPhoto} openable className="w-24 h-24 text-2xl !rounded-lg" />
+            <div>
+              <div className="flex items-center gap-2 mb-1 flex-wrap">
+                <DialogTitle>{e.name}</DialogTitle>
+                <span className="mt-[-8px] flex gap-1.5">
+                  <Tag tone={e.tone}>{e.status}</Tag>
+                  <Tag tone="outline">{web ? "Website" : "KADCHMA"}</Tag>
+                </span>
+              </div>
+              <div className="text-xs font-mono text-gray-500 mb-1">
+                Enrollee number {e.kad}
+                {e.enrollmentNumber && <> · Enrollment {e.enrollmentNumber}</>}
+              </div>
+              {web && !e.hasPhoto && <div className="text-xs text-gray-400">No photo was uploaded.</div>}
+            </div>
           </div>
-          <div className="text-xs font-mono text-gray-500 mb-1">
-            Enrollee number {e.kad}
-            {e.enrollmentNumber && <> · Enrollment {e.enrollmentNumber}</>}
-          </div>
+
+          {daysLeft !== null && (
+            <div className="mt-3 border-2 border-[#EC3338] bg-red-50 px-3 py-2 text-sm text-[#EC3338]">
+              <strong>{expiresIn(daysLeft)}</strong> — on {e.expires}.
+            </div>
+          )}
 
           {(e.dateOfBirth || e.gender || e.maritalStatus) && (
             <Section title="Personal">

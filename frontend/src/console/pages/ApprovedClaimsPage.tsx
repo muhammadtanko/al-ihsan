@@ -9,6 +9,7 @@ import { errorMessage, http } from "../../lib/http";
 import { useToast } from "../components/Toast";
 import { Button, ModuleHeader, Panel, Select, Table, Tag, Td, Th } from "../components/blueprint";
 import { ClaimDetailModal } from "../components/dialogs";
+import { FilterSelect, SearchFilter, useDebounced } from "../components/Filters";
 
 const MODES: { value: PeriodMode; label: string }[] = [
   { value: "week", label: "Week" },
@@ -36,6 +37,9 @@ export default function ApprovedClaimsPage() {
   const [facilityId, setFacilityId] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [status, setStatus] = useState<"" | "Approved" | "Paid">("");
+  const [search, setSearch] = useState("");
+  const q = useDebounced(search.trim());
 
   const range = periodRange(mode, start);
   const filters = useMemo<ApprovedClaimsFilters>(
@@ -43,9 +47,11 @@ export default function ApprovedClaimsPage() {
       from: range?.from.toISOString(),
       to: range?.to.toISOString(),
       facilityId: facilityId || undefined,
+      status: status || undefined,
+      q: q || undefined,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mode, start.getTime(), facilityId],
+    [mode, start.getTime(), facilityId, status, q],
   );
   const { data, isLoading, isFetching, error } = useApprovedClaimsReport(filters);
 
@@ -155,6 +161,9 @@ export default function ApprovedClaimsPage() {
               ))}
             </Select>
           </div>
+
+          <FilterSelect label="Payment" all="Paid and unpaid" value={status} onChange={(v) => setStatus(v as typeof status)} options={[{ value: "Approved", label: "Awaiting payment" }, { value: "Paid", label: "Paid" }]} />
+          <SearchFilter value={search} onChange={setSearch} placeholder="Ref, name, number, service" />
         </div>
       </Panel>
 

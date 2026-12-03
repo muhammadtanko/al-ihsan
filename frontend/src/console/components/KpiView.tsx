@@ -103,7 +103,7 @@ export function KpiPanel({ kpis }: { kpis: ReviewerKpis }) {
               view === v ? "bg-[#2E324D] text-white" : "bg-white text-[#2E324D] hover:bg-black/5"
             }`}
           >
-            {v === "codes" ? "Code requests" : "Claims"} <span className="opacity-70 font-normal">{kpis[v].decided}</span>
+            {v === "codes" ? "Pre authorisation code requests" : "Claims"} <span className="opacity-70 font-normal">{kpis[v].decided}</span>
           </button>
         ))}
       </div>

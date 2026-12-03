@@ -7,6 +7,7 @@ import { Button, DialogActions, DialogTitle, Field, Modal, Select } from "./blue
 import { useFormValidation } from "./useFormValidation";
 import { Info } from "./dialogs";
 import type { ApprovedCode, NewClaimInvestigationRow } from "../types";
+import { RequestItems } from "./RequestItems";
 
 let rowSeq = 0;
 const newRow = (investigationId: string, amount: string): NewClaimInvestigationRow => ({
@@ -28,7 +29,14 @@ export function ClaimFormModal({ code, onClose }: { code: ApprovedCode | null; o
 function ClaimForm({ code, onClose }: { code: ApprovedCode; onClose: () => void }) {
   const { investigations, submitClaim } = useConsoleData();
   const { toast } = useToast();
-  const [rows, setRows] = useState<NewClaimInvestigationRow[]>([]);
+  // Starts with the investigations approved on the code, at the approved price.
+  const [rows, setRows] = useState<NewClaimInvestigationRow[]>(() =>
+    code.items.flatMap((item) => {
+      const inv = item.status === "Approved" ? investigations.find((i) => i.id === item.investigationId) : undefined;
+      return inv ? [newRow(inv.id, String(inv.approved))] : [];
+    }),
+  );
+  const refused = new Set(code.items.filter((i) => i.status === "Rejected").map((i) => i.investigationId));
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -68,7 +76,7 @@ function ClaimForm({ code, onClose }: { code: ApprovedCode; onClose: () => void 
       <DialogTitle>Submit a claim</DialogTitle>
       <p className="text-sm text-gray-500 mb-3">
         For authorisation code <span className="font-mono font-semibold text-[#2E324D]">{code.code}</span>. The details
-        below come from the approved request; add what was done and what it costs.
+        below come from the approved request, with the approved investigations already added; check the amounts.
       </p>
 
       <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 bg-[#2E324D]/[0.04] border border-[#2E324D]/10 p-3">
@@ -79,10 +87,19 @@ function ClaimForm({ code, onClose }: { code: ApprovedCode; onClose: () => void 
         <Info label="Phone">{code.phone || "—"}</Info>
         <Info label="Plan">{code.plan}</Info>
         <Info label="Diagnosis">{code.dx}</Info>
-        <Info label="Procedure / service">{code.proc}</Info>
         <Info label="Referred by">{code.referredBy}</Info>
         {code.claims > 0 && (
           <Info label="Earlier claims">{`${code.claims} already submitted against this code`}</Info>
+        )}
+      </div>
+
+      <div className="mt-3">
+        <div className="text-[11px] uppercase tracking-wide text-gray-500 mb-0.5">Decision on the requested investigations</div>
+        <RequestItems items={code.items} />
+        {code.items.some((i) => i.status === "Approved" && !i.investigationId) && (
+          <p className="text-[11px] text-gray-500 mt-1">
+            Approved items that aren&apos;t on the price list can&apos;t be filled in automatically — add the matching line below.
+          </p>
         )}
       </div>
 
@@ -110,9 +127,9 @@ function ClaimForm({ code, onClose }: { code: ApprovedCode; onClose: () => void 
               {investigations
                 .filter((i) => i.category === category)
                 .map((inv) => (
-                  <option key={inv.id} value={inv.id} disabled={addedIds.has(inv.id)}>
+                  <option key={inv.id} value={inv.id} disabled={addedIds.has(inv.id) || refused.has(inv.id)}>
                     {inv.service} — {fmtN(inv.approved)}
-                    {addedIds.has(inv.id) ? " (added)" : ""}
+                    {addedIds.has(inv.id) ? " (added)" : refused.has(inv.id) ? " (not approved on this code)" : ""}
                   </option>
                 ))}
             </optgroup>

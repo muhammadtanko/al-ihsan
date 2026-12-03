@@ -83,9 +83,11 @@ Failed and blocked sign-ins are recorded in the audit log.
 → facilities offered for enrollment: `[Facility]` (see Facilities below).
 
 ### `GET /public/payment-account`
-The one account everyone pays into for bank transfer. → `{ "bankName": "Zenith Bank", "accountNumber": "12345678908", "accountName": "Alihsan Health Service" }` (configurable with `PAYMENT_*` env vars).
+The one account everyone pays into for bank transfer. → `{ "bankName": "Zenith Bank", "accountNumber": "12345678908", "accountName": "Alihsan Health Service", "proofWhatsApp": "+2348163932113" }` (configurable with `PAYMENT_*` env vars). `proofWhatsApp` is where enrollees send proof of payment.
 
 ### `POST /public/enrollment`
+Send the body as JSON, or — to include a passport photo — as `multipart/form-data` with the same JSON as a string in `data` and the picture in `photo` (optional; JPG, PNG or WebP by content, up to 5 MB; `400` otherwise). Photos are saved in `<UPLOAD_DIR>/enrollees/`.
+
 Body (all fields required unless noted):
 ```jsonc
 {
@@ -141,7 +143,10 @@ The approved and rejected authorisation codes tied to one person, for their info
 `404` for an unknown user.
 
 **`CodeStats`**: `{ total, pending, underReview, approved, rejected, decided, approvalRate, rejectionRate }`. The rates are whole percentages of the **decided** requests (`approvalRate + rejectionRate = 100`) and are `null` until something has been decided.
-**`CodeSummary`** (approved and rejected requests only, newest decision first, up to 200): `{ id, name, kad, dx, proc, status: "Approved"|"Rejected", code, reason, refId, refName, recvId, recvName, createdBy, createdById, createdAt, reviewedBy, reviewedById, reviewedAt }`.
+**`CodeSummary`** (approved and rejected requests only, newest decision first, up to 200): `{ id, name, kad, dx, proc, items, status: "Approved"|"Rejected", code, reason, refId, refName, recvId, recvName, createdBy, createdById, createdAt, reviewedBy, reviewedById, reviewedAt }`.
+
+### `PATCH /user/:id/password` — **page:** `hr` · **role:** administrator
+Body: `{ "password": "6–72 characters" }`. Sets a new password for any account. Tokens that person already holds stop working (`401`). → the user, plus `token`: a fresh token when administrators change their own password, otherwise `null`. Audit-logged (`user.password_change`); the password is never recorded.
 
 ### `PATCH /user/:id/status` — **page:** `hr`
 Body: `{ "status": "Active" | "On leave" | "Disabled" }`.
@@ -219,6 +224,11 @@ Everyone enrolled, **one list**, newest first. Query: `source=KADCHMA|Website` (
 
 **Status** follows the expiry date for everyone: past it = `Expired`, within 30 days = `Expiring`, otherwise `Active`. `Pending Payment` is stored (the policy hasn't started). Payments are linked to the enrollee by id; older or manual entries that name the person (and no one else) are included too.
 
+Each enrollee also has `hasPhoto` (boolean).
+
+### `GET /enrollee/:id/photo` — **page:** `enrollees`
+The enrollee's passport photo (image bytes). `404` if they have none. Photos are private: there is no public URL.
+
 ### `GET /enrollee/verify/:kad` — **page:** `enrollees`, `requests` or `facility-portal`
 Is this **enrollee number** on file here (not case-sensitive)? Used by the code-request and claim forms, which fill in the person's details when it matches.
 → `{ "kad": "KAD-104-2271", "verified": true, "enrollee": { "kad", "name", "phone", "planId", "planName", "status" } | null }`.
@@ -232,7 +242,11 @@ Status flow: `Pending → Under Review → Approved | Rejected`.
 
 **`CodeRequest`**:
 ```jsonc
-{ "id": "CR-1001", "name": "", "kad": "", "phone": "", "dx": "", "proc": "", "planId": "P1",
+{ "id": "CR-1001", "name": "", "kad": "", "phone": "", "dx": "",
+  "proc": "",                       // the requested investigations as one line
+  "items": [{ "id": "CR-1001-IT-1", "investigationId": "INV-7-1" /* null if typed by hand */, "name": "",
+              "status": "Pending|Approved|Rejected", "reason": null }],
+  "planId": "P1",
   "refId": "F3", "recvId": "F1", "status": "Pending", "code": null, "reason": null,
   "createdBy": "S. Bello (Desk Officer)", "createdAt": "", "reviewedBy": null, "reviewedAt": null,
   "sent": "Not sent",            // Not sent | Sent — manual
@@ -243,20 +257,21 @@ Status flow: `Pending → Under Review → Approved | Rejected`.
 → `[CodeRequest]`, newest first. **Facility accounts only see requests their facility sent or is receiving.**
 
 ### `GET /request/codes` — **page:** `facility-portal`
-For facility accounts: approved codes where this facility is the receiving one (what can be linked to a claim). → `[{ id, code, name, kad, phone, dx, proc, plan, referredBy, approvedAt, claims }]`, newest first; `claims` is how many claims this facility has already raised against the code (empty list for other roles).
+For facility accounts: approved codes where this facility is the receiving one (what can be linked to a claim). → `[{ id, code, name, kad, phone, dx, proc, items, plan, referredBy, approvedAt, claims }]` (`proc` names the approved investigations; `items` holds every decision), newest first; `claims` is how many claims this facility has already raised against the code (empty list for other roles).
 
 ### `POST /request` — **page:** `requests` · **role:** administrator, desk-officer or facility
-Body: `{ name, kad, dx, proc, planId, refId, recvId (all required), phone? }`.
+Body: `{ name, kad, dx, planId, refId, recvId (all required), items, phone? }`.
+`items` lists the investigations requested (1–30): `{ "investigationId": "INV-7-1" }` from the price list, or `{ "name": "Home physiotherapy" }` for something not on it. Duplicates are refused. A single `"proc": "text"` is still accepted as a one-item request.
 Facility accounts always request as their own facility (`refId` is overridden); `recvId` may be the same facility. → `201` `CodeRequest` (status `Pending`).
 
 ### `POST /request/:id/start-review` — **page:** `queue` · **role:** administrator or medical-officer
 No body. Only from `Pending` (`409` otherwise). → `CodeRequest`.
 
 ### `POST /request/:id/approve` — same access
-No body. Only from `Under Review`. Allocates the next 6-digit authorisation code. → `CodeRequest` with `code`.
+Body (optional): `{ "items": [{ "id": "CR-1024-IT-1", "approved": true|false, "reason"?: "" }] }` — one decision for **every** item. Leave the body out to approve everything. At least one must be approved (`400` otherwise — use reject). Only from `Under Review`. Allocates the next 6-digit authorisation code. → `CodeRequest` with `code`.
 
 ### `POST /request/:id/reject` — same access
-Body: `{ "reason"?: string }` (a default reason is used if blank). Only from `Under Review`. → `CodeRequest`.
+Rejects the request and every item on it. Body: `{ "reason"?: string, "items"?: [{ "id", "reason"?: string }] }` — with no `reason`, the per-item reasons are combined (else a default is used). Only from `Under Review`. → `CodeRequest`.
 
 ### `POST /request/:id/sent` — **page:** `requests` or `queue` · **role:** administrator, desk-officer or medical-officer
 No body. Records that the decision was relayed to the facility (manual WhatsApp channel) and logs a delivery. `409` if there is no decision yet or it was already marked. → `CodeRequest`.
@@ -292,6 +307,7 @@ JSON or `multipart/form-data`:
 | `document` | optional file (PDF / PNG / JPG / WebP, ≤ 10 MB) |
 
 → `201` `Claim`.
+Investigations refused on the linked code (rejected by the medical officer) can't be claimed against it (`400`).
 
 ### `POST /claim/:id/start-review` · `POST /claim/:id/approve` — **page:** `queue` · **role:** administrator or medical-officer
 No body. `start-review` only from `Submitted`; `approve` only from `Under Review` (`409` otherwise). → `Claim`.
@@ -342,6 +358,7 @@ Body: `{ who (required), amount (int > 0), type: "Premium"|"Premium refund"|"Fac
 → `[{ time, to, ch, tmpl, status /* Delivered|Sent|Sent — manual|Queued|Failed */ }]`
 
 ### `GET /analytics/reviewers` — **page:** `dashboard`
+Optional `from` / `to` (ISO) count only decisions made in that window.
 Every medical officer (and anyone else who has decided something), side by side. → `[{ id, name, role, status, title, codes: ReviewerKpi, claims: ReviewerKpi }]` — same figures as `GET /user/:id/kpi`.
 
 ### `GET /analytics/dashboard` — **page:** `dashboard`
@@ -353,7 +370,7 @@ Every medical officer (and anyone else who has decided something), side by side.
 ```
 
 ### `GET /report/approved-claims` — **page:** `approved-claims`
-Approved **and** paid claims with totals. Query (all optional): `from`, `to` (ISO; filters the **approval** date, `to` exclusive), `facilityId`, `format=csv`.
+Approved **and** paid claims with totals. Query (all optional): `from`, `to` (ISO; filters the **approval** date, `to` exclusive), `facilityId`, `status=Approved|Paid`, `q` (search), `format=csv`.
 ```jsonc
 { "rows": [{ id, name, kad, facilityId, facilityName, facilityCode, services, amount, linked,
              status /* Approved|Paid */, approvedBy, approvedAt, submittedAt, paymentProofs }],
@@ -363,7 +380,7 @@ Approved **and** paid claims with totals. Query (all optional): `from`, `to` (IS
 `format=csv` returns a spreadsheet-friendly file (UTF-8 with BOM) of the same filtered rows plus a totals block. `400` if `from` ≥ `to`, `404` for an unknown facility.
 
 ### `GET /report/transactions` — **page:** `transactions`
-Money in against money out. Query (all optional): `from`, `to` (ISO; the transaction date, `to` exclusive), `direction=incoming|outgoing`, `status=Pending|Confirmed|Failed`, `format=csv`.
+Money in against money out. Query (all optional): `from`, `to` (ISO; the transaction date, `to` exclusive), `direction=incoming|outgoing`, `status=Pending|Confirmed|Failed`, `q` (reference, counterparty or claim), `format=csv`.
 ```jsonc
 { "rows": [Transaction],           // newest first; `date` is an ISO timestamp
   "totals": { count,
@@ -374,6 +391,45 @@ Money in against money out. Query (all optional): `from`, `to` (ISO; the transac
               "bySource": [{ source, direction, count, amount }] } }
 ```
 `format=csv` returns the filtered rows (reference, date, direction, source, type, counterparty, claim, amount, status) plus a totals block, as UTF-8 with BOM; the export is audit-logged. `400` if `from` ≥ `to`.
+
+---
+
+## Reports and export
+
+### `POST /export/:dataset` — the page that shows the data
+Returns CSV (UTF-8 with BOM). Body (optional): `{ "ids": ["CR-1001", …], "filters": "readable note", "params": { "from", "to" } }` (`params` narrows `reviewers` by decision date) — `ids` limits the file to those records in that order (leave out for everything); `filters` is kept in the audit log. Every export is audit-logged.
+
+| `dataset` | Page needed (any one) |
+|---|---|
+| `requests` | `requests`, `queue`, `dashboard`, `facility-portal` |
+| `claims` | `claims`, `queue`, `dashboard`, `facility-portal` |
+| `enrollees` · `facilities` · `activities` | the page of the same name |
+| `users` | `hr` (never includes anything about passwords) |
+| `investigations` | `investigation-prices` |
+| `deliveries` | `notifications` |
+| `reviewers` | `dashboard` |
+| `access` (who can open which page) | `access` |
+
+Facility accounts only ever receive their own requests and claims. `404` for an unknown dataset, `403` without the page.
+
+### `GET /report/facility-summary` — **page:** `reports` (administrator by default)
+Codes and claims per facility per month, by creation date. Query (all optional): `from`, `to` (ISO, `to` exclusive), `facilityId`, `tz` (minutes, as `Date#getTimezoneOffset`; default `-60`), `format=csv`.
+→ `{ rows: [{ month: "2026-07", facilityId, facilityName, facilityCode, codesRequested, codesApproved, codesRejected, codesPending, codeApprovalRate, codesReceived, claimsSubmitted, claimsApproved /* incl. paid */, claimsRejected, claimsAmount, approvedAmount, paidAmount }], totals }`.
+
+---
+
+## Activities — **page:** `activities` (administrator and HR staff by default)
+
+**`Activity`**: `{ id, title, category, date, location, description, createdBy, createdById, createdAt, files: [{ id, kind: "report"|"image", name, mime, size }] }`. Files are saved in `<UPLOAD_DIR>/activities/` and have no public URL.
+
+| Endpoint | Notes |
+|---|---|
+| `GET /activity` | newest activity date first |
+| `POST /activity` | `multipart/form-data`: `title`, `date` (`YYYY-MM-DD`) required; `category`, `location`, `description`; up to 3 `reports` (PDF/Word/Excel/PowerPoint, 10 MB) and 10 `images` (JPG/PNG/WebP, 5 MB). File contents are checked. → `201` |
+| `POST /activity/:id/files` | add more `reports` / `images` |
+| `GET /activity/:id/file/:fileId` | image bytes, or the report as a download (audit-logged) |
+| `DELETE /activity/:id/file/:fileId` | administrator, or whoever registered the activity |
+| `DELETE /activity/:id` | administrator only; removes its files too |
 
 ---
 

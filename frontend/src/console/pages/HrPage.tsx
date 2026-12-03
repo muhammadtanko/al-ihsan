@@ -1,11 +1,14 @@
 import { useState } from "react";
-import { UserPlus } from "lucide-react";
+import { KeyRound, UserPlus } from "lucide-react";
 import { useConsoleData } from "../data/ConsoleDataContext";
 import { useToast } from "../components/Toast";
 import { useConsoleAuth } from "../auth/ConsoleAuthContext";
 import { errorMessage } from "../../lib/http";
 import { statusTone } from "../data/utils";
 import { UserInfoModal } from "../components/InfoModals";
+import { minLength, required, useFormValidation } from "../components/useFormValidation";
+import { ExportButton } from "../components/ExportButton";
+import { distinct, FilterSelect, matches, SearchFilter } from "../components/Filters";
 import {
   Button,
   DialogActions,
@@ -25,6 +28,7 @@ import {
   ROLE_LABEL,
   STAFF_ROLE_OPTIONS,
   useRegisterUser,
+  useSetPassword,
   useSetUserStatus,
   useUsers,
   type ManagedUser,
@@ -185,6 +189,91 @@ function RegisterUserDialog({ open, onClose }: { open: boolean; onClose: () => v
   );
 }
 
+function ChangePasswordDialog({ user, onClose }: { user: ManagedUser | null; onClose: () => void }) {
+  return (
+    <Modal open={!!user} onClose={onClose} width="460px">
+      {user && <ChangePasswordForm key={user.id} user={user} onClose={onClose} />}
+    </Modal>
+  );
+}
+
+function ChangePasswordForm({ user, onClose }: { user: ManagedUser; onClose: () => void }) {
+  const change = useSetPassword();
+  const { user: me } = useConsoleAuth();
+  const { toast } = useToast();
+  const [password, setPassword] = useState("");
+  const [again, setAgain] = useState("");
+  const [visible, setVisible] = useState(false);
+  const own = user.id === me?.id;
+  const v = useFormValidation(() => ({
+    password: required(password, "Enter the new password.") ?? minLength(password, 6, "At least 6 characters."),
+    again: required(again, "Type the password again.") ?? (again !== password ? "The two passwords don't match." : undefined),
+  }));
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!v.attempt()) return;
+    change.mutate(
+      { id: user.id, password },
+      {
+        onSuccess: () => {
+          toast(own ? "Your password has been changed." : `Password changed for ${user.name}. Give them the new one.`);
+          onClose();
+        },
+        onError: (err) => toast(errorMessage(err)),
+      },
+    );
+  };
+
+  return (
+    <form onSubmit={submit} noValidate>
+      <DialogTitle>{own ? "Change your password" : "Change password"}</DialogTitle>
+      <p className="text-sm text-gray-600 mb-3">
+        {own ? (
+          "You stay signed in here; any other session of yours is signed out."
+        ) : (
+          <>
+            Set a new password for <strong>{user.name}</strong> ({user.email}). If they&apos;re signed in, they&apos;ll be
+            signed out and will need the new one.
+          </>
+        )}
+      </p>
+      <div className="space-y-3">
+        <Field label="New password" required hint="At least 6 characters" error={v.shown("password")}>
+          <Input
+            type={visible ? "text" : "password"}
+            autoComplete="new-password"
+            invalid={!!v.shown("password")}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoFocus
+          />
+        </Field>
+        <Field label="Confirm new password" required error={v.shown("again")}>
+          <Input
+            type={visible ? "text" : "password"}
+            autoComplete="new-password"
+            invalid={!!v.shown("again")}
+            value={again}
+            onChange={(e) => setAgain(e.target.value)}
+          />
+        </Field>
+        <label className="flex items-center gap-2 text-sm text-gray-600">
+          <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} /> Show passwords
+        </label>
+      </div>
+      <DialogActions>
+        <button type="button" onClick={onClose} className="text-sm text-gray-500 px-3 py-2 hover:underline">
+          Cancel
+        </button>
+        <Button type="submit" variant="primary" loading={change.isPending}>
+          {change.isPending ? "Saving…" : "Change password"}
+        </Button>
+      </DialogActions>
+    </form>
+  );
+}
+
 function DisableUserDialog({ user, onClose }: { user: ManagedUser | null; onClose: () => void }) {
   const setStatus = useSetUserStatus();
   const { toast } = useToast();
@@ -237,10 +326,19 @@ function DisableUserDialog({ user, onClose }: { user: ManagedUser | null; onClos
 }
 
 export default function HrPage() {
-  const { users: rows, isLoading, error } = useUsers();
+  const { users, isLoading, error } = useUsers();
+  const [role, setRole] = useState("");
+  const [status, setStatus] = useState("");
+  const [search, setSearch] = useState("");
+  const rows = users.filter(
+    (u) => (!role || u.role === role) && (!status || u.status === status) && matches(search, [u.name, u.email, u.id, u.dept]),
+  );
+  const shownFilters = [role && ROLE_LABEL[role as keyof typeof ROLE_LABEL], status, search.trim() && `search "${search.trim()}"`].filter(Boolean).join(", ");
   const { user: me } = useConsoleAuth();
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState<ManagedUser | null>(null);
+  const [resetting, setResetting] = useState<ManagedUser | null>(null);
+  const isAdmin = me?.role === "administrator";
   const [viewing, setViewing] = useState<ManagedUser | null>(null);
 
   return (
@@ -250,13 +348,24 @@ export default function HrPage() {
         title="HR / Staff"
         description="Internal users and their console roles — the role determines which modules appear (RBAC)."
         action={
-          <Button variant="primary" onClick={() => setOpen(true)}>
-            <UserPlus size={15} /> Register user
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <ExportButton dataset="users" ids={rows.map((u) => u.id)} filters={shownFilters} />
+            <Button variant="primary" onClick={() => setOpen(true)}>
+              <UserPlus size={15} /> Register user
+            </Button>
+          </div>
         }
       />
 
       <Panel className="p-3">
+        <div className="flex flex-wrap items-end gap-3 mb-3">
+          <FilterSelect label="Role" all="All roles" value={role} onChange={setRole} options={distinct(users.map((u) => u.role)).map((r) => ({ value: r, label: ROLE_LABEL[r as keyof typeof ROLE_LABEL] }))} />
+          <FilterSelect label="Status" all="Any status" value={status} onChange={setStatus} options={distinct(users.map((u) => u.status))} className="w-40" />
+          <SearchFilter value={search} onChange={setSearch} placeholder="Name, email, ID" />
+          <span className="text-[11px] text-gray-500 ml-auto">
+            Showing {rows.length} of {users.length}
+          </span>
+        </div>
         <Table>
           <thead>
             <tr>
@@ -298,21 +407,39 @@ export default function HrPage() {
                   <Tag tone={statusTone(s.status)}>{s.status}</Tag>
                 </Td>
                 <Td right>
-                  {s.id === me?.id ? (
-                    <span className="text-[11px] text-gray-400">You</span>
-                  ) : s.role === "administrator" && me?.role !== "administrator" ? null : (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation(); // the row itself opens the info window
-                        setTarget(s);
-                      }}
-                      className={`text-xs font-semibold hover:underline whitespace-nowrap ${s.status === "Disabled" ? "text-[#5d7416]" : "text-[#EC3338]"
+                  <span className="inline-flex items-center justify-end gap-3">
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation(); // the row itself opens the info window
+                          setResetting(s);
+                        }}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#2E324D] hover:underline whitespace-nowrap"
+                        aria-label={`Change password for ${s.name}`}
+                      >
+                        <KeyRound size={13} /> Password
+                      </button>
+                    )}
+                    {s.id === me?.id ? (
+                      <span className="text-[11px] text-gray-400">You</span>
+                    ) : s.role === "administrator" && !isAdmin ? null : (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation(); // the row itself opens the info window
+                          setTarget(s);
+                        }}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        className={`text-xs font-semibold hover:underline whitespace-nowrap ${
+                          s.status === "Disabled" ? "text-[#5d7416]" : "text-[#EC3338]"
                         }`}
-                    >
-                      {s.status === "Disabled" ? "Re-enable" : "Disable"}
-                    </button>
-                  )}
+                      >
+                        {s.status === "Disabled" ? "Re-enable" : "Disable"}
+                      </button>
+                    )}
+                  </span>
                 </Td>
               </tr>
             ))}
@@ -328,6 +455,7 @@ export default function HrPage() {
 
       <RegisterUserDialog open={open} onClose={() => setOpen(false)} />
       <DisableUserDialog user={target} onClose={() => setTarget(null)} />
+      <ChangePasswordDialog user={resetting} onClose={() => setResetting(null)} />
       <UserInfoModal user={viewing} onClose={() => setViewing(null)} />
     </div>
   );

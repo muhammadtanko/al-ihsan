@@ -4,9 +4,11 @@ import morgan from "morgan";
 import { config } from "./config";
 import { errorHandler, notFoundHandler } from "./middlewares/error.middleware";
 import accessRoutes from "./routes/access.route";
+import activityRoutes from "./routes/activity.route";
 import analyticsRoutes from "./routes/analytics.route";
 import authRoutes from "./routes/auth.route";
 import claimRoutes from "./routes/claim.route";
+import exportRoutes from "./routes/export.route";
 import enrolleeRoutes from "./routes/enrollee.route";
 import facilityRoutes from "./routes/facility.route";
 import diagnosisRoutes from "./routes/diagnosis.route";
@@ -22,7 +24,8 @@ import userRoutes from "./routes/user.route";
 
 export function createApp() {
   const app = express();
-  app.use(cors({ origin: config.corsOrigins }));
+  app.use(cors({ origin: config.corsOrigins, exposedHeaders: ["Content-Disposition"] }));
+  app.use("/api/v1/export", exportRoutes()); // parses its own, larger body
   app.use(express.json());
   app.use(express.urlencoded({ extended: true }));
   if (config.nodeEnv === "development") app.use(morgan("dev"));
@@ -45,6 +48,7 @@ export function createApp() {
   app.use("/api/v1/audit", auditRoutes());
   app.use("/api/v1/report", reportRoutes());
   app.use("/api/v1/analytics", analyticsRoutes());
+  app.use("/api/v1/activity", activityRoutes());
 
   app.use(notFoundHandler);
   app.use(errorHandler);

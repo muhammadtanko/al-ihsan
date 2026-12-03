@@ -46,6 +46,8 @@ export interface ApprovedClaimsFilters {
   from?: string; // ISO, inclusive
   to?: string; // ISO, exclusive
   facilityId?: string;
+  status?: "Approved" | "Paid";
+  q?: string;
 }
 
 export function approvedClaimsQuery(filters: ApprovedClaimsFilters, format?: "csv"): string {
@@ -53,6 +55,8 @@ export function approvedClaimsQuery(filters: ApprovedClaimsFilters, format?: "cs
   if (filters.from) params.set("from", filters.from);
   if (filters.to) params.set("to", filters.to);
   if (filters.facilityId) params.set("facilityId", filters.facilityId);
+  if (filters.status) params.set("status", filters.status);
+  if (filters.q) params.set("q", filters.q);
   if (format) params.set("format", format);
   const qs = params.toString();
   return `/report/approved-claims${qs ? `?${qs}` : ""}`;
@@ -74,6 +78,7 @@ export interface TransactionsFilters {
   to?: string; // ISO, exclusive
   direction?: "incoming" | "outgoing";
   status?: "Pending" | "Confirmed" | "Failed";
+  q?: string;
 }
 
 export function transactionsQuery(filters: TransactionsFilters, format?: "csv"): string {
@@ -82,6 +87,7 @@ export function transactionsQuery(filters: TransactionsFilters, format?: "csv"):
   if (filters.to) params.set("to", filters.to);
   if (filters.direction) params.set("direction", filters.direction);
   if (filters.status) params.set("status", filters.status);
+  if (filters.q) params.set("q", filters.q);
   if (format) params.set("format", format);
   const qs = params.toString();
   return `/report/transactions${qs ? `?${qs}` : ""}`;
@@ -109,12 +115,14 @@ export function useUserKpi(userId: string | null) {
 }
 
 // Every medical officer side by side, for the dashboard.
-export function useReviewerKpis() {
+export function useReviewerKpis(window: { from?: string; to?: string } = {}) {
   const { screens } = useConsoleAuth();
+  const query = new URLSearchParams(Object.entries(window).filter(([, v]) => v) as [string, string][]).toString();
   return useQuery({
-    queryKey: ["console", "reviewer-kpis"],
-    queryFn: () => http.get<ReviewerRow[]>("/analytics/reviewers"),
+    queryKey: ["console", "reviewer-kpis", query],
+    queryFn: () => http.get<ReviewerRow[]>(`/analytics/reviewers${query ? `?${query}` : ""}`),
     enabled: screens.includes("dashboard"),
+    placeholderData: keepPreviousData,
   });
 }
 

@@ -1,18 +1,24 @@
 import { FormField } from "../FormField";
+import { PhotoPicker } from "../PhotoPicker";
 import type { PersonalInfo } from "../types";
 
 export function PersonalStep({
   value,
   onChange,
   errors,
+  photo,
+  onPhotoChange,
 }: {
   value: PersonalInfo;
   onChange: (patch: Partial<PersonalInfo>) => void;
   errors: Partial<Record<keyof PersonalInfo, string>>;
+  photo: File | null;
+  onPhotoChange: (photo: File | null) => void;
 }) {
   return (
     <div className="space-y-5">
       <h2 className="text-xl font-bold text-[#2E324D]">Personal Information</h2>
+      <PhotoPicker file={photo} onChange={onPhotoChange} />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <FormField label="First Name *" error={errors.firstName}>
           <input

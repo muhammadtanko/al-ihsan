@@ -179,7 +179,7 @@ describe("public enrollment", () => {
   it("serves the single bank-transfer account, and a transfer enrollment needs no bank details", async () => {
     const account = await call("GET", "/public/payment-account");
     assert.equal(account.status, 200);
-    assert.deepEqual(account.body.payLoad, { bankName: "Zenith Bank", accountNumber: "12345678908", accountName: "Alihsan Health Service" });
+    assert.deepEqual(account.body.payLoad, { bankName: "Zenith Bank", accountNumber: "12345678908", accountName: "Alihsan Health Service", proofWhatsApp: "+2348163932113" });
 
     const res = await call("POST", "/public/enrollment", {
       body: validEnrollment({ contact: { email: "transfer.person@example.com", phone: "08030000001", address: "2 Test Road", lga: "Zaria" }, payment: { method: "transfer" } }),
@@ -542,6 +542,24 @@ describe("claim flow: facility -> medical officer -> admin pays", () => {
     const north = await login("north@alihsan.example", "Secret123"); // a different facility
     const other = await fetch(`${base}/api/v1/claim/${claim.id}/document/${claim.docs[0].id}`, { headers: { Authorization: `Bearer ${north.token}` } });
     assert.ok(other.status === 403 || other.status === 401);
+  });
+
+  it("keeps dashes and accents in a document's name, and shows it to the reviewing medical officer", async () => {
+    const fac = await login("portal@alihsan.example");
+    const form = new FormData();
+    form.set("name", "Name Test");
+    form.set("kad", "KAD-2");
+    form.set("linked", "000466");
+    form.set("investigations", JSON.stringify([{ investigationId: "INV-7-2" }]));
+    form.set("document", new Blob(["%PDF-1.4 x"], { type: "application/pdf" }), "Profile \u2013 r\u00e9sum\u00e9.pdf");
+    const claim = (await call("POST", "/claim", { token: fac.token, form })).body.payLoad as any;
+    assert.equal(claim.docs[0].file, "Profile \u2013 r\u00e9sum\u00e9.pdf");
+
+    const med = await login("m.hassan@alihsan.example");
+    const seen = ((await call("GET", "/claim", { token: med.token })).body.payLoad as any[]).find((c) => c.id === claim.id);
+    assert.equal(seen.docs.length, 1);
+    const file = await fetch(`${base}/api/v1/claim/${claim.id}/document/${seen.docs[0].id}`, { headers: { Authorization: `Bearer ${med.token}` } });
+    assert.equal(file.status, 200);
   });
 
   it("rejects disallowed file types and empty investigation lists", async () => {
@@ -1064,6 +1082,347 @@ describe("audit trail", () => {
     const log = (await call("GET", "/audit?action=audit.export", { token: admin.token })).body.payLoad;
     assert.ok(log.total >= 1);
     assert.match(log.rows[0].summary, /Exported \d+ audit log entr/);
+  });
+});
+
+describe("code requests with several investigations", () => {
+  const request = (items: unknown) => ({ name: "Multi Test", kad: "KAD-MULTI", dx: "d", planId: "P1", refId: "F3", recvId: "F1", items });
+  const three = [{ investigationId: "INV-7-1" }, { investigationId: "INV-7-2" }, { name: "Home physiotherapy" }];
+
+  const underReview = async () => {
+    const desk = await login("s.bello@alihsan.example");
+    const med = await login("m.hassan@alihsan.example");
+    const made = await call("POST", "/request", { token: desk.token, body: request(three) });
+    assert.equal(made.status, 201);
+    const r = made.body.payLoad;
+    assert.equal((await call("POST", `/request/${r.id}/start-review`, { token: med.token })).status, 200);
+    return { med, r };
+  };
+
+  it("records each investigation, taking names from the price list", async () => {
+    const { r } = await underReview();
+    assert.equal(r.items.length, 3);
+    assert.ok(r.items.every((i: any) => i.status === "Pending"));
+    assert.equal(r.items[2].name, "Home physiotherapy");
+    assert.equal(r.items[2].investigationId, null);
+    assert.equal(r.proc, r.items.map((i: any) => i.name).join(", "));
+
+    const desk = await login("s.bello@alihsan.example");
+    for (const bad of [[], [{ investigationId: "NOPE" }], [{ investigationId: "INV-7-1" }, { investigationId: "INV-7-1" }], [{}]]) {
+      assert.equal((await call("POST", "/request", { token: desk.token, body: request(bad) })).status, 400, JSON.stringify(bad));
+    }
+  });
+
+  it("approves some and rejects others, and only the approved ones can be claimed", async () => {
+    const { med, r } = await underReview();
+    const [a, b, c] = r.items;
+    const url = `/request/${r.id}/approve`;
+    // Every investigation needs a decision, and at least one must be approved.
+    assert.equal((await call("POST", url, { token: med.token, body: { items: [{ id: a.id, approved: true }] } })).status, 400);
+    const none = r.items.map((i: any) => ({ id: i.id, approved: false }));
+    assert.equal((await call("POST", url, { token: med.token, body: { items: none } })).status, 400);
+
+    const done = await call("POST", url, {
+      token: med.token,
+      body: { items: [{ id: a.id, approved: true }, { id: b.id, approved: false, reason: "Not indicated" }, { id: c.id, approved: true }] },
+    });
+    assert.equal(done.status, 200);
+    const out = done.body.payLoad;
+    assert.equal(out.status, "Approved");
+    assert.match(out.code, /^\d{6}$/);
+    assert.deepEqual(out.items.map((i: any) => i.status), ["Approved", "Rejected", "Approved"]);
+    assert.equal(out.items[1].reason, "Not indicated");
+
+    const fac = await login("portal@alihsan.example");
+    const mine = (await call("GET", "/request/codes", { token: fac.token })).body.payLoad.find((x: any) => x.code === out.code);
+    assert.equal(mine.proc, `${a.name}, ${c.name}`);
+    assert.equal(mine.items.length, 3);
+
+    const claim = (investigationId: string) =>
+      call("POST", "/claim", { token: fac.token, body: { name: "Multi Test", kad: "KAD-MULTI", linked: out.code, investigations: [{ investigationId }] } });
+    const refused = await claim("INV-7-2");
+    assert.equal(refused.status, 400);
+    assert.match(refused.body.message!, /was not approved on code/);
+    assert.equal((await claim("INV-7-1")).status, 201);
+  });
+
+  it("approving without a list approves everything; rejecting rejects everything with its reasons", async () => {
+    const first = await underReview();
+    const all = await call("POST", `/request/${first.r.id}/approve`, { token: first.med.token });
+    assert.ok(all.body.payLoad.items.every((i: any) => i.status === "Approved"));
+
+    const second = await underReview();
+    const rejected = await call("POST", `/request/${second.r.id}/reject`, {
+      token: second.med.token,
+      body: { items: [{ id: second.r.items[0].id, reason: "Duplicate" }] },
+    });
+    assert.equal(rejected.status, 200);
+    const out = rejected.body.payLoad;
+    assert.equal(out.status, "Rejected");
+    assert.equal(out.code, null);
+    assert.ok(out.items.every((i: any) => i.status === "Rejected"));
+    assert.equal(out.items[0].reason, "Duplicate");
+    assert.equal(out.reason, `${second.r.items[0].name}: Duplicate`);
+  });
+});
+
+describe("changing a password", () => {
+  const sign = (email: string, password: string) => call("POST", "/auth/login", { body: { email, password } });
+
+  it("lets only an administrator set someone's password, ending their old sessions", async () => {
+    const admin = await login("k.suleiman@alihsan.example");
+    const hr = await login("f.adamu@alihsan.example"); // has the HR page, but isn't an administrator
+    const desk = await login("r.adeyemi@alihsan.example");
+    const list = await call("GET", "/user", { token: admin.token });
+    const target = (list.body.payLoad as any[]).find((u) => u.email === "r.adeyemi@alihsan.example");
+    const url = `/user/${target.id}/password`;
+
+    assert.equal((await call("PATCH", url, { token: hr.token, body: { password: "NewPass123" } })).status, 403);
+    assert.equal((await call("PATCH", url, { body: { password: "NewPass123" } })).status, 401);
+    assert.equal((await call("PATCH", url, { token: admin.token, body: { password: "123" } })).status, 400);
+    assert.equal((await call("PATCH", url, { token: admin.token, body: { password: "x".repeat(73) } })).status, 400);
+    assert.equal((await call("PATCH", "/user/NOPE/password", { token: admin.token, body: { password: "NewPass123" } })).status, 404);
+
+    const done = await call("PATCH", url, { token: admin.token, body: { password: "NewPass123" } });
+    assert.equal(done.status, 200);
+    assert.equal(done.body.payLoad.token, null);
+    assert.ok(!JSON.stringify(done.body).includes("passwordHash"));
+    assert.equal((await call("GET", "/auth/me", { token: desk.token })).status, 401); // signed out
+    assert.equal((await sign(target.email, "Console123!")).status, 401);
+    const again = await sign(target.email, "NewPass123");
+    assert.equal(again.status, 200);
+    assert.equal((await call("GET", "/auth/me", { token: (again.body.payLoad as any).token })).status, 200);
+
+    const log = await call("GET", "/audit?action=user.password_change", { token: admin.token });
+    assert.ok(log.body.payLoad.rows.length >= 1);
+    assert.ok(!JSON.stringify(log.body).includes("NewPass123"));
+  });
+
+  it("keeps an administrator signed in after changing their own", async () => {
+    const admin = await login("k.suleiman@alihsan.example");
+    const me = (await call("GET", "/auth/me", { token: admin.token })).body.payLoad as any;
+    const done = await call("PATCH", `/user/${me.id}/password`, { token: admin.token, body: { password: "Mine12345" } });
+    assert.equal(done.status, 200);
+    assert.equal((await call("GET", "/auth/me", { token: admin.token })).status, 401);
+    const fresh = done.body.payLoad.token;
+    assert.equal((await call("GET", "/auth/me", { token: fresh })).status, 200);
+    // Put it back: the rest of the suite signs in with the seed password.
+    assert.equal((await call("PATCH", `/user/${me.id}/password`, { token: fresh, body: { password: "Console123!" } })).status, 200);
+  });
+});
+
+describe("data export and the facility summary", () => {
+  const post = (url: string, token: string | null, body?: unknown) =>
+    fetch(`${base}/api/v1${url}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token && { Authorization: `Bearer ${token}` }) },
+      body: JSON.stringify(body ?? {}),
+    });
+  const lines = (csv: string) => csv.trim().split("\r\n");
+
+  it("exports each dataset to people who have its page, with only the rows asked for", async () => {
+    const admin = await login("k.suleiman@alihsan.example");
+    for (const name of ["requests", "claims", "enrollees", "facilities", "users", "activities", "investigations", "deliveries", "reviewers"]) {
+      const res = await post(`/export/${name}`, admin.token);
+      assert.equal(res.status, 200, name);
+      assert.match(res.headers.get("content-type") ?? "", /text\/csv/);
+      assert.match(res.headers.get("content-disposition") ?? "", /\.csv"/);
+    }
+    const all = lines(await (await post("/export/requests", admin.token)).text());
+    const two = lines(await (await post("/export/requests", admin.token, { ids: ["CR-1018", "CR-1017", "CR-NOPE"] })).text());
+    assert.ok(all.length > 3);
+    assert.equal(two.length, 3); // header + the two that exist, in the order asked
+    assert.ok(two[1].startsWith("CR-1018") && two[2].startsWith("CR-1017"));
+
+    const users = await (await post("/export/users", admin.token)).text();
+    assert.ok(!/password|\$2[aby]\$/i.test(users));
+    assert.equal((await post("/export/nonsense", admin.token)).status, 404);
+    assert.equal((await post("/export/__proto__", admin.token)).status, 404);
+    assert.equal((await post("/export/users", null)).status, 401);
+    const desk = await login("s.bello@alihsan.example");
+    assert.equal((await post("/export/users", desk.token)).status, 403);
+    assert.equal((await post("/export/enrollees", desk.token)).status, 200);
+    const many = Array.from({ length: 20000 }, (_, i) => `CR-${i}`);
+    assert.equal((await post("/export/enrollees", desk.token, { ids: many })).status, 200);
+  });
+
+  it("narrows approved claims, transactions and officer performance, and exports page access", async () => {
+    const admin = await login("k.suleiman@alihsan.example");
+    const get = async (url: string) => (await call("GET", url, { token: admin.token })).body.payLoad as any;
+    const paid = await get("/report/approved-claims?status=Paid");
+    assert.ok(paid.rows.length > 0 && paid.rows.every((r: any) => r.status === "Paid"));
+    const found = await get(`/report/approved-claims?q=${paid.rows[0].id.toLowerCase()}`);
+    assert.deepEqual(found.rows.map((r: any) => r.id), [paid.rows[0].id]);
+    assert.equal(found.totals.amount, paid.rows[0].amount);
+
+    const tx = await get("/report/transactions?q=hauwa");
+    assert.ok(tx.rows.length > 0 && tx.rows.every((r: any) => /hauwa/i.test(r.who)));
+
+    const all = await get("/analytics/reviewers");
+    const none = await get("/analytics/reviewers?from=2999-01-01");
+    const decided = (list: any[]) => list.reduce((a, p) => a + p.codes.decided + p.claims.decided, 0);
+    assert.ok(decided(all) > 0);
+    assert.equal(decided(none), 0);
+    assert.equal((await call("GET", "/analytics/reviewers?from=2026-02-01&to=2026-01-01", { token: admin.token })).status, 400);
+    const csv = await (await post("/export/reviewers", admin.token, { params: { from: "2999-01-01" } })).text();
+    assert.ok(lines(csv).length > 1);
+
+    const access = await (await post("/export/access", admin.token)).text();
+    assert.match(lines(access)[0], /Customised,dashboard,requests/);
+    const hr = await login("f.adamu@alihsan.example");
+    assert.equal((await post("/export/access", hr.token)).status, 403);
+    assert.ok((await get("/notification/deliveries")).every((d: any) => typeof d.id === "string"));
+  });
+
+  it("only ever gives a facility account its own records", async () => {
+    const fac = await login("portal@alihsan.example"); // F1
+    const mine = (await call("GET", "/claim", { token: fac.token })).body.payLoad as any[];
+    const csv = lines(await (await post("/export/claims", fac.token, { ids: ["CL-3006", "CL-3001"] })).text()); // 3006 is another facility's
+    assert.deepEqual(csv.slice(1).map((l) => l.split(",")[0]), ["CL-3001"]);
+    assert.equal(lines(await (await post("/export/claims", fac.token)).text()).length, mine.length + 1);
+    assert.equal((await post("/export/enrollees", fac.token)).status, 403);
+  });
+
+  it("summarises codes and claims per facility per month", async () => {
+    const admin = await login("k.suleiman@alihsan.example");
+    const res = await call("GET", "/report/facility-summary", { token: admin.token });
+    assert.equal(res.status, 200);
+    const { rows, totals } = res.body.payLoad;
+    const requests = (await call("GET", "/request", { token: admin.token })).body.payLoad as any[];
+    const claims = (await call("GET", "/claim", { token: admin.token })).body.payLoad as any[];
+    assert.equal(totals.codesRequested, requests.length);
+    assert.equal(totals.codesReceived, requests.length);
+    assert.equal(totals.claimsSubmitted, claims.length);
+    assert.equal(totals.claimsAmount, claims.reduce((a, c) => a + c.amount, 0));
+    assert.ok(rows.every((r: any) => /^\d{4}-\d{2}$/.test(r.month)));
+
+    const one = await call("GET", "/report/facility-summary?facilityId=F1&from=2026-07-01&to=2026-08-01&tz=0", { token: admin.token });
+    assert.ok(one.body.payLoad.rows.length > 0);
+    assert.ok(one.body.payLoad.rows.every((r: any) => r.facilityId === "F1" && r.month === "2026-07"));
+
+    const csv = await fetch(`${base}/api/v1/report/facility-summary?format=csv`, { headers: { Authorization: `Bearer ${admin.token}` } });
+    assert.match(await csv.text(), /Month,Facility,Facility code/);
+    const desk = await login("s.bello@alihsan.example");
+    assert.equal((await call("GET", "/report/facility-summary", { token: desk.token })).status, 403);
+  });
+});
+
+describe("activities", () => {
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const PDF = Buffer.from("%PDF-1.4 activity report");
+  const form = (fields: Record<string, string>, files: [string, Buffer | string, string][] = []) => {
+    const f = new FormData();
+    Object.entries(fields).forEach(([k, v]) => f.set(k, v));
+    files.forEach(([field, bytes, name]) => f.append(field, new Blob([bytes as any]), name));
+    return f;
+  };
+  const get = (url: string, token: string) => fetch(`${base}/api/v1${url}`, { headers: { Authorization: `Bearer ${token}` } });
+  let id = "";
+
+  it("registers an activity with a report and pictures", async () => {
+    const hr = await login("f.adamu@alihsan.example"); // HR staff have the page by default
+    const res = await call("POST", "/activity", {
+      token: hr.token,
+      form: form({ title: "Community outreach", date: "2026-11-20", location: "Zaria", category: "Outreach" }, [
+        ["reports", PDF, "Outreach rep\u00f3rt.pdf"],
+        ["images", PNG, "one.png"],
+        ["images", PNG, "two.png"],
+      ]),
+    });
+    assert.equal(res.status, 201);
+    const a = res.body.payLoad;
+    id = a.id;
+    assert.match(a.id, /^ACT-\d+$/);
+    assert.deepEqual(a.files.map((f: any) => f.kind), ["report", "image", "image"]);
+    assert.equal(a.files[0].name, "Outreach rep\u00f3rt.pdf");
+    assert.equal(a.files[0].storedName, undefined);
+
+    const report = await get(`/activity/${id}/file/${a.files[0].id}`, hr.token);
+    assert.equal(report.status, 200);
+    assert.match(report.headers.get("content-disposition") ?? "", /attachment/);
+    assert.deepEqual(Buffer.from(await report.arrayBuffer()), PDF);
+    const image = await get(`/activity/${id}/file/${a.files[1].id}`, hr.token);
+    assert.equal(image.headers.get("content-type"), "image/png");
+    assert.equal((await fetch(`${base}/api/v1/activity/${id}/file/${a.files[1].id}`)).status, 401);
+
+    const list = await call("GET", "/activity", { token: hr.token });
+    assert.equal((list.body.payLoad as any[]).find((x) => x.id === id).title, "Community outreach");
+  });
+
+  it("validates the details and refuses files that aren't what they claim", async () => {
+    const hr = await login("f.adamu@alihsan.example");
+    const bad = [
+      form({ title: "", date: "2026-11-20" }),
+      form({ title: "x", date: "yesterday" }),
+      form({ title: "x", date: "2026-11-20" }, [["reports", "<html>", "report.pdf"]]),
+      form({ title: "x", date: "2026-11-20" }, [["images", PDF, "photo.png"]]),
+    ];
+    for (const f of bad) assert.equal((await call("POST", "/activity", { token: hr.token, form: f })).status, 400);
+  });
+
+  it("lets files be added and removed, and only an administrator delete the activity", async () => {
+    const hr = await login("f.adamu@alihsan.example");
+    const more = await call("POST", `/activity/${id}/files`, { token: hr.token, form: form({}, [["images", PNG, "three.png"]]) });
+    assert.equal(more.status, 200);
+    assert.equal(more.body.payLoad.files.length, 4);
+    const gone = more.body.payLoad.files[1].id;
+    const removed = await call("DELETE", `/activity/${id}/file/${gone}`, { token: hr.token });
+    assert.equal(removed.body.payLoad.files.length, 3);
+    assert.equal((await get(`/activity/${id}/file/${gone}`, hr.token)).status, 404);
+
+    const desk = await login("s.bello@alihsan.example");
+    assert.equal((await call("GET", "/activity", { token: desk.token })).status, 403);
+    assert.equal((await call("DELETE", `/activity/${id}`, { token: hr.token })).status, 403);
+    const admin = await login("k.suleiman@alihsan.example");
+    assert.equal((await call("DELETE", `/activity/${id}`, { token: admin.token })).status, 200);
+    assert.equal((await call("POST", `/activity/${id}/files`, { token: admin.token, form: form({}, [["images", PNG, "x.png"]]) })).status, 404);
+  });
+});
+
+describe("enrollment photos", () => {
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const withPhoto = (bytes: Buffer | string, type = "image/png", name = "me.png") => {
+    const form = new FormData();
+    form.set("data", JSON.stringify(validEnrollment({ personal: { ...validEnrollment().personal, firstName: "Photo" } })));
+    form.set("photo", new Blob([bytes as any], { type }), name);
+    return form;
+  };
+
+  it("saves the picture with a website enrollment and serves it only to people with the Enrollees page", async () => {
+    const res = await call("POST", "/public/enrollment", { form: withPhoto(PNG) });
+    assert.equal(res.status, 201);
+    const id = res.body.payLoad.enrollmentNumber;
+
+    const admin = await login("k.suleiman@alihsan.example");
+    const list = await call("GET", "/enrollee", { token: admin.token });
+    const row = (list.body.payLoad as any[]).find((e) => e.id === id);
+    assert.equal(row.hasPhoto, true);
+    assert.equal(row.photo, undefined); // the stored file name stays on the server
+
+    const url = `${base}/api/v1/enrollee/${id}/photo`;
+    const image = await fetch(url, { headers: { Authorization: `Bearer ${admin.token}` } });
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get("content-type"), "image/png");
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()), PNG);
+
+    assert.equal((await fetch(url)).status, 401);
+    const fac = await login("portal@alihsan.example");
+    assert.equal((await fetch(url, { headers: { Authorization: `Bearer ${fac.token}` } })).status, 403);
+  });
+
+  it("refuses anything that isn't really an image, and a photo that is too large", async () => {
+    const disguised = await call("POST", "/public/enrollment", { form: withPhoto("<script>alert(1)</script>") });
+    assert.equal(disguised.status, 400);
+    const huge = Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]);
+    assert.equal((await call("POST", "/public/enrollment", { form: withPhoto(huge) })).status, 400);
+  });
+
+  it("still enrolls without a picture", async () => {
+    const res = await call("POST", "/public/enrollment", { body: validEnrollment() });
+    assert.equal(res.status, 201);
+    const admin = await login("k.suleiman@alihsan.example");
+    const photo = await fetch(`${base}/api/v1/enrollee/${res.body.payLoad.enrollmentNumber}/photo`, { headers: { Authorization: `Bearer ${admin.token}` } });
+    assert.equal(photo.status, 404);
   });
 });
 

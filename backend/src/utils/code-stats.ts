@@ -1,5 +1,6 @@
-import type { CodeRequest } from "@prisma/client";
+import type { CodeRequest, CodeRequestItem } from "@prisma/client";
 import { prisma } from "../connections/prisma.conn";
+import { requestItemDto } from "./mappers";
 
 // Approved and rejected authorisation codes, counted and as percentages. A request
 // that is still Pending or Under Review has no outcome yet, so the percentages are
@@ -35,7 +36,7 @@ export async function codeStats(where: object): Promise<CodeStats> {
   };
 }
 
-export type CodeRow = CodeRequest & { refFacility: { name: string }; recvFacility: { name: string } };
+export type CodeRow = CodeRequest & { refFacility: { name: string }; recvFacility: { name: string }; items: CodeRequestItem[] };
 
 // One approved or rejected request, as listed on a user's or a facility's info window.
 export const codeSummaryDto = (r: CodeRow) => ({
@@ -44,6 +45,7 @@ export const codeSummaryDto = (r: CodeRow) => ({
   kad: r.kad,
   dx: r.dx,
   proc: r.proc,
+  items: r.items.map(requestItemDto),
   status: r.status as "Approved" | "Rejected",
   code: r.code,
   reason: r.reason,
@@ -63,7 +65,7 @@ export const codeSummaryDto = (r: CodeRow) => ({
 export async function decidedCodes(where: object, limit = 200) {
   const rows = await prisma.codeRequest.findMany({
     where: { ...where, status: { in: ["Approved", "Rejected"] } },
-    include: { refFacility: { select: { name: true } }, recvFacility: { select: { name: true } } },
+    include: { refFacility: { select: { name: true } }, recvFacility: { select: { name: true } }, items: { orderBy: { position: "asc" } } },
     orderBy: [{ reviewedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
     take: limit,
   });

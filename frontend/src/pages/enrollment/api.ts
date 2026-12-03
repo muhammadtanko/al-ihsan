@@ -9,6 +9,7 @@ export interface PaymentAccount {
   bankName: string;
   accountNumber: string;
   accountName: string;
+  proofWhatsApp: string; // where proof of payment is sent
 }
 
 // The one account everyone pays into when they choose bank transfer.
@@ -48,7 +49,7 @@ export function useEnrollmentFacilities() {
 // checked but never stored), which returns the enrollment and membership numbers.
 export function submitEnrollment(form: EnrollmentFormState): Promise<EnrollmentResult> {
   const { personal, contact, nextOfKin, card } = form;
-  return http.post<EnrollmentResult>("/public/enrollment", {
+  const details = {
     personal: { ...personal, middleName: personal.middleName.trim() || undefined },
     contact,
     nextOfKin,
@@ -58,5 +59,10 @@ export function submitEnrollment(form: EnrollmentFormState): Promise<EnrollmentR
       form.paymentMethod === "card"
         ? { method: "card", ...card }
         : { method: "transfer" },
-  });
+  };
+  if (!form.photo) return http.post<EnrollmentResult>("/public/enrollment", details);
+  const upload = new FormData();
+  upload.set("data", JSON.stringify(details));
+  upload.set("photo", form.photo);
+  return http.upload<EnrollmentResult>("/public/enrollment", upload);
 }

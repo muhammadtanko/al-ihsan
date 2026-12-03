@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { statusTone } from "../data/utils";
 import { useResetAccess, useSetUserAccess } from "../access/accessStore";
@@ -7,9 +8,20 @@ import { Button, ModuleHeader, Panel, Table, Tag, Td, Th } from "../components/b
 import { ROLE_LABEL, useUsers, type ManagedUser } from "../access/usersStore";
 import { errorMessage } from "../../lib/http";
 import type { ScreenId } from "../types";
+import { ExportButton } from "../components/ExportButton";
+import { distinct, FilterSelect, matches, SearchFilter } from "../components/Filters";
 
 export default function AccessControlPage() {
   const { users, isLoading, error } = useUsers();
+  const [role, setRole] = useState("");
+  const [changedOnly, setChangedOnly] = useState("");
+  const [search, setSearch] = useState("");
+  const shown = users.filter(
+    (u) => (!role || u.role === role) && (!changedOnly || u.accessOverride !== null) && matches(search, [u.name, u.email, u.id]),
+  );
+  const shownFilters = [role && ROLE_LABEL[role as keyof typeof ROLE_LABEL], changedOnly && "customised only", search.trim() && `search "${search.trim()}"`]
+    .filter(Boolean)
+    .join(", ");
   const setAccess = useSetUserAccess();
   const resetAccess = useResetAccess();
   const { toast } = useToast();
@@ -37,18 +49,21 @@ export default function AccessControlPage() {
         title="Access Control"
         description="Choose which pages each staff member can open. A role only sets the starting pages — tick or untick any page for any person."
         action={
-          <Button
-            variant="secondary"
-            disabled={customised === 0}
-            onClick={() =>
-              resetAccess.mutate(undefined, {
-                onSuccess: () => toast("All access reset to role defaults."),
-                onError: (err) => toast(errorMessage(err)),
-              })
-            }
-          >
-            <RotateCcw size={14} /> Reset all to defaults
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <ExportButton dataset="access" ids={shown.map((u) => u.id)} filters={shownFilters} />
+            <Button
+              variant="secondary"
+              disabled={customised === 0}
+              onClick={() =>
+                resetAccess.mutate(undefined, {
+                  onSuccess: () => toast("All access reset to role defaults."),
+                  onError: (err) => toast(errorMessage(err)),
+                })
+              }
+            >
+              <RotateCcw size={14} /> Reset all to defaults
+            </Button>
+          </div>
         }
       />
 
@@ -59,6 +74,14 @@ export default function AccessControlPage() {
       </div>
 
       <Panel className="p-3">
+        <div className="flex flex-wrap items-end gap-3 mb-3">
+          <FilterSelect label="Role" all="All roles" value={role} onChange={setRole} options={distinct(users.map((u) => u.role)).map((r) => ({ value: r, label: ROLE_LABEL[r as keyof typeof ROLE_LABEL] }))} />
+          <FilterSelect label="Access" all="Everyone" value={changedOnly} onChange={setChangedOnly} options={[{ value: "custom", label: "Customised only" }]} />
+          <SearchFilter value={search} onChange={setSearch} placeholder="Name, email, ID" />
+          <span className="text-[11px] text-gray-500 ml-auto">
+            Showing {shown.length} of {users.length}
+          </span>
+        </div>
         <Table>
           <thead>
             <tr>
@@ -79,7 +102,7 @@ export default function AccessControlPage() {
             </tr>
           </thead>
           <tbody>
-            {users.map((user) => {
+            {shown.map((user) => {
               const effective = user.screens;
               const defaults = user.defaultScreens;
               const isCustom = user.accessOverride !== null;

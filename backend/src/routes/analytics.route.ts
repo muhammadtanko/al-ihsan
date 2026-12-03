@@ -7,6 +7,6 @@ export default () => {
   const api = Router();
   api.get("/dashboard", authenticate, requireScreen("dashboard"), handle(() => analyticsController.dashboard()));
   // Medical-officer performance, side by side.
-  api.get("/reviewers", authenticate, requireScreen("dashboard"), handle(() => analyticsController.reviewers()));
+  api.get("/reviewers", authenticate, requireScreen("dashboard"), handle((req) => analyticsController.reviewers(req.query)));
   return api;
 };

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { ChevronRight, Search } from "lucide-react";
 import { useConsoleData } from "../data/ConsoleDataContext";
 import { useApprovedCodes } from "../data/hooks";
@@ -7,7 +7,9 @@ import { fmtDay, fmtN, statusTone } from "../data/utils";
 import { Input, ModuleHeader, Panel, Table, Tag, Td, Th } from "../components/blueprint";
 import { ClaimDetailModal } from "../components/dialogs";
 import { ClaimFormModal } from "../components/ClaimFormModal";
+import { ExportButton } from "../components/ExportButton";
 import type { ApprovedCode } from "../types";
+import { FilterSelect, matches, PeriodFilter, SearchFilter, usePeriod } from "../components/Filters";
 
 export default function FacilityPortalPage() {
   const { claims, facilityById, loading } = useConsoleData();
@@ -16,6 +18,10 @@ export default function FacilityPortalPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [claiming, setClaiming] = useState<ApprovedCode | null>(null);
   const [search, setSearch] = useState("");
+  const approvedIn = usePeriod();
+  const submittedIn = usePeriod();
+  const [status, setStatus] = useState("");
+  const [claimSearch, setClaimSearch] = useState("");
 
   // A facility account is tied to one facility; the server only accepts and
   // returns claims for that facility.
@@ -23,12 +29,13 @@ export default function FacilityPortalPage() {
   const facility = facilityById(facilityId);
   const myClaims = claims.filter((c) => c.facId === facilityId);
 
-  const shown = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return codes.filter(
-      (c) => !q || [c.code, c.name, c.kad, c.proc, c.dx].some((v) => v.toLowerCase().includes(q)),
-    );
-  }, [codes, search]);
+  const shown = codes.filter((c) => approvedIn.includes(c.approvedAt) && matches(search, [c.code, c.name, c.kad, c.proc, c.dx]));
+  const shownClaims = myClaims.filter(
+    (c) =>
+      submittedIn.includes(c.createdIso) &&
+      (!status || c.status === status) &&
+      matches(claimSearch, [c.id, c.name, c.kad, c.dx, c.linked]),
+  );
 
   return (
     <div className="space-y-3">
@@ -52,6 +59,8 @@ export default function FacilityPortalPage() {
               {codes.length} approved {codes.length === 1 ? "code" : "codes"} for {facility.name}
             </p>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+          <ExportButton dataset="requests" ids={shown.map((c) => c.id)} filters={["approved codes", approvedIn.mode !== "all" && approvedIn.label, search.trim() && `search "${search.trim()}"`].filter(Boolean).join(", ")} label="Export codes" />
           <div className="relative w-full sm:w-64">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
             <Input
@@ -62,6 +71,11 @@ export default function FacilityPortalPage() {
               aria-label="Search approved codes"
             />
           </div>
+          </div>
+        </div>
+
+        <div className="mb-2">
+          <PeriodFilter period={approvedIn} label="Approved in" />
         </div>
 
         {shown.length === 0 ? (
@@ -140,8 +154,25 @@ export default function FacilityPortalPage() {
       <Panel className="p-3">
         <div className="flex justify-between items-baseline mb-1">
           <h3 className="text-base mt-1 mb-0">Claims from {facility.name}</h3>
-          <span className="text-[11px] text-gray-500">{myClaims.length} on record</span>
+          <span className="flex items-center gap-3">
+            <span className="text-[11px] text-gray-500">{myClaims.length} on record</span>
+            <ExportButton
+              dataset="claims"
+              ids={shownClaims.map((c) => c.id)}
+              filters={[submittedIn.mode !== "all" && submittedIn.label, status, claimSearch.trim() && `search "${claimSearch.trim()}"`].filter(Boolean).join(", ")}
+              label="Export claims"
+            />
+          </span>
         </div>
+        {myClaims.length > 0 && (
+          <div className="flex flex-wrap items-end gap-3 mb-3">
+            <PeriodFilter period={submittedIn} label="Submitted in" />
+            <FilterSelect label="Status" all="Any status" value={status} onChange={setStatus} options={["Submitted", "Under Review", "Approved", "Paid", "Rejected"]} className="w-40" />
+            <SearchFilter value={claimSearch} onChange={setClaimSearch} placeholder="Ref, name, number, service" />
+          </div>
+        )}
+        {myClaims.length > 0 && shownClaims.length === 0 && <p className="py-6 text-center text-sm text-gray-500">No claims match these filters.</p>}
+
         {myClaims.length === 0 ? (
           <div className="py-8 text-center text-sm text-gray-500">
             {loading ? "Loading…" : "No claims from this facility yet — click an approved code above to submit the first."}
@@ -159,7 +190,7 @@ export default function FacilityPortalPage() {
               </tr>
             </thead>
             <tbody>
-              {myClaims.map((c) => (
+              {shownClaims.map((c) => (
                 <tr
                   key={c.id}
                   onClick={() => setSelected(c.id)}

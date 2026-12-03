@@ -55,6 +55,21 @@ export function statusTone(status: string): Tone {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+export const EXPIRY_ALERT_MONTHS = 2;
+
+// Days left on a policy that runs out within the next two months; null for anything
+// further off, already expired, or without an expiry date.
+export function daysToExpirySoon(expiresAt: string | null | undefined, now = new Date()): number | null {
+  if (!expiresAt) return null;
+  const end = new Date(expiresAt);
+  const limit = new Date(now);
+  limit.setMonth(limit.getMonth() + EXPIRY_ALERT_MONTHS);
+  if (Number.isNaN(end.getTime()) || end < now || end >= limit) return null;
+  return Math.ceil((end.getTime() - now.getTime()) / 86_400_000);
+}
+
+export const expiresIn = (days: number) => (days <= 1 ? "Expires within a day" : `Expires in ${days} days`);
+
 // "Jul 30, 2026" — dates only (policy periods, ledger days). "—" when absent.
 export function fmtDay(iso: string | null | undefined): string {
   if (!iso) return "—";

@@ -36,6 +36,7 @@ services:
       PAYMENT_BANK_NAME: ${PAYMENT_BANK_NAME:-Zenith Bank}
       PAYMENT_ACCOUNT_NUMBER: ${PAYMENT_ACCOUNT_NUMBER:-12345678908}
       PAYMENT_ACCOUNT_NAME: ${PAYMENT_ACCOUNT_NAME:-Alihsan Health Service}
+      PAYMENT_PROOF_WHATSAPP: ${PAYMENT_PROOF_WHATSAPP:-+2348163932113}
     volumes:
       - al_ihsan_uploads:/app/uploads
     ports:

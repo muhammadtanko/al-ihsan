@@ -1,6 +1,7 @@
 // No login needed: what the public Enroll Now page uses.
 import { Router } from "express";
 import enrollmentController from "../controllers/enrollment.controller";
+import { uploadPhoto } from "../middlewares/photo.middleware";
 import { handle } from "../utils/http";
 
 export default () => {
@@ -11,8 +12,9 @@ export default () => {
   api.get("/facilities", handle(() => enrollmentController.facilities()));
   api.post(
     "/enrollment",
+    uploadPhoto("photo"),
     handle(
-      (req) => enrollmentController.enroll(req.body),
+      (req) => enrollmentController.enroll(req.body, req.file),
       (_req, e) => ({
         action: "enrollment.create",
         entityType: "enrollment",

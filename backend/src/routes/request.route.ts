@@ -24,7 +24,7 @@ export default () => {
         action: "request.create",
         entityType: "request",
         entityId: r.id,
-        summary: `Created code request ${r.id} for ${r.name} (${r.kad}) — ${r.proc}`,
+        summary: `Created pre authorisation code request ${r.id} for ${r.name} (${r.kad}) — ${r.proc}`,
         metadata: { referringFacilityId: r.refId, receivingFacilityId: r.recvId },
       }),
     ),
@@ -37,20 +37,28 @@ export default () => {
     ...review,
     handle(
       (req) => requestController.startReview(param(req, "id"), req.user!),
-      (_req, r) => ({ action: "request.start_review", entityType: "request", entityId: r.id, summary: `Started review of code request ${r.id} (${r.name})` }),
+      (_req, r) => ({ action: "request.start_review", entityType: "request", entityId: r.id, summary: `Started review of pre authorisation code request ${r.id} (${r.name})` }),
     ),
   );
   api.post(
     "/:id/approve",
     ...review,
     handle(
-      (req) => requestController.approve(param(req, "id"), req.user!),
+      (req) => requestController.approve(param(req, "id"), req.body, req.user!),
       (_req, r) => ({
         action: "request.approve",
         entityType: "request",
         entityId: r.id,
-        summary: `Approved code request ${r.id} for ${r.name} — code ${r.code}`,
-        metadata: { code: r.code },
+        summary: `Approved pre authorisation code request ${r.id} for ${r.name} — code ${r.code}${
+          r.items.some((i) => i.status === "Rejected")
+            ? ` (${r.items.filter((i) => i.status === "Approved").length} of ${r.items.length} investigations; rejected: ${r.items.filter((i) => i.status === "Rejected").map((i) => i.name).join(", ")})`
+            : ""
+        }`,
+        metadata: {
+          code: r.code,
+          approved: r.items.filter((i) => i.status === "Approved").map((i) => i.name),
+          rejected: r.items.filter((i) => i.status === "Rejected").map((i) => i.name),
+        },
       }),
     ),
   );
@@ -63,7 +71,7 @@ export default () => {
         action: "request.reject",
         entityType: "request",
         entityId: r.id,
-        summary: `Rejected code request ${r.id} for ${r.name}: ${r.reason ?? "no reason given"}`,
+        summary: `Rejected pre authorisation code request ${r.id} for ${r.name}: ${r.reason ?? "no reason given"}`,
         metadata: { reason: r.reason },
       }),
     ),
@@ -76,7 +84,7 @@ export default () => {
     requireRole("administrator", "desk-officer", "medical-officer"),
     handle(
       (req) => requestController.markSent(param(req, "id")),
-      (_req, r) => ({ action: "request.mark_sent", entityType: "request", entityId: r.id, summary: `Marked the response for code request ${r.id} as sent to the facility` }),
+      (_req, r) => ({ action: "request.mark_sent", entityType: "request", entityId: r.id, summary: `Marked the response for pre authorisation code request ${r.id} as sent to the facility` }),
     ),
   );
 

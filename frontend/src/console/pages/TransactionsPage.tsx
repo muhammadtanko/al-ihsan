@@ -22,6 +22,7 @@ import {
   Th,
 } from "../components/blueprint";
 import type { NewTransactionForm } from "../types";
+import { SearchFilter, useDebounced } from "../components/Filters";
 
 const EMPTY_FORM: NewTransactionForm = { who: "", amount: "", type: "Premium" };
 
@@ -155,6 +156,8 @@ export default function TransactionsPage() {
   const [flow, setFlow] = useState<Flow>("all");
   const [status, setStatus] = useState<"" | "Pending" | "Confirmed" | "Failed">("");
   const [exporting, setExporting] = useState(false);
+  const [search, setSearch] = useState("");
+  const q = useDebounced(search.trim());
 
   const range = periodRange(mode, start);
   const filters = useMemo<TransactionsFilters>(
@@ -163,9 +166,10 @@ export default function TransactionsPage() {
       to: range?.to.toISOString(),
       direction: flow === "all" ? undefined : flow,
       status: status || undefined,
+      q: q || undefined,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mode, start.getTime(), flow, status],
+    [mode, start.getTime(), flow, status, q],
   );
   const { data, isLoading, error } = useTransactionsReport(filters);
   const rows = data?.rows ?? [];
@@ -251,6 +255,7 @@ export default function TransactionsPage() {
               <option value="Failed">Failed</option>
             </Select>
           </div>
+          <SearchFilter value={search} onChange={setSearch} placeholder="Reference, name or claim" />
         </div>
       </Panel>
 

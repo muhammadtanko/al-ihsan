@@ -5,3 +5,9 @@ dist
 .DS_Store
 uploads/*
 !uploads/.gitkeep
+!uploads/enrollees/
+uploads/enrollees/*
+!uploads/enrollees/.gitkeep
+!uploads/activities/
+uploads/activities/*
+!uploads/activities/.gitkeep

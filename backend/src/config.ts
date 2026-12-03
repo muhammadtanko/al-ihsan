@@ -15,6 +15,7 @@ const {
   PAYMENT_BANK_NAME,
   PAYMENT_ACCOUNT_NUMBER,
   PAYMENT_ACCOUNT_NAME,
+  PAYMENT_PROOF_WHATSAPP,
 } = process.env;
 
 function required(name: string, value: string | undefined): string {
@@ -42,5 +43,7 @@ export const config = {
     bankName: PAYMENT_BANK_NAME ?? "Zenith Bank",
     accountNumber: PAYMENT_ACCOUNT_NUMBER ?? "12345678908",
     accountName: PAYMENT_ACCOUNT_NAME ?? "Alihsan Health Service",
+    // Where new enrollees send their proof of payment.
+    proofWhatsApp: PAYMENT_PROOF_WHATSAPP ?? "+2348163932113",
   },
 };

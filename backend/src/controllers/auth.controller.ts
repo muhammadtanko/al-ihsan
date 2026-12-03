@@ -34,7 +34,7 @@ class AuthController {
       });
       throw forbidden("This account has been disabled.");
     }
-    return ok({ token: signToken(user.id, user.role), user: userDto(user) });
+    return ok({ token: signToken(user.id, user.role, user.passwordVersion), user: userDto(user) });
   }
 
   async me(auth: AuthUser) {

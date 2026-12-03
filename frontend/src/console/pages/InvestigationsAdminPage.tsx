@@ -20,6 +20,8 @@ import {
   Th,
 } from "../components/blueprint";
 import type { Investigation } from "../types";
+import { ExportButton } from "../components/ExportButton";
+import { FilterSelect, matches, SearchFilter } from "../components/Filters";
 
 const TONES: Tone[] = ["accent", "accent-2", "neutral", "outline"];
 const categoryTone = (categories: string[], category: string): Tone =>
@@ -121,6 +123,10 @@ export default function InvestigationsAdminPage() {
   const { investigations, loading } = useConsoleData();
   const [editing, setEditing] = useState<Investigation | null>(null);
   const categories = categoriesOf(investigations);
+  const [onlyCategory, setOnlyCategory] = useState("");
+  const [search, setSearch] = useState("");
+  const shown = investigations.filter((i) => (!onlyCategory || i.category === onlyCategory) && matches(search, [i.id, i.service, i.category]));
+  const shownFilters = [onlyCategory, search.trim() && `search "${search.trim()}"`].filter(Boolean).join(", ");
 
   return (
     <div className="space-y-4">
@@ -129,7 +135,10 @@ export default function InvestigationsAdminPage() {
         title="Investigation Prices"
         description={`${PRICING_META.title}. Facilities pick from this list when submitting a claim, and medical officers can still adjust individual claim amounts during review.`}
         action={
-          <Tag tone="outline">Effective {PRICING_META.effectiveDate}</Tag>
+          <div className="flex flex-wrap items-center gap-2">
+            <Tag tone="outline">Effective {PRICING_META.effectiveDate}</Tag>
+            <ExportButton dataset="investigations" ids={shown.map((i) => i.id)} filters={shownFilters} label="Export price list" />
+          </div>
         }
       />
 
@@ -137,8 +146,21 @@ export default function InvestigationsAdminPage() {
         <Panel className="p-10 text-center text-sm text-gray-500">Loading the price list…</Panel>
       )}
 
+      <Panel className="p-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <FilterSelect label="Category" all="All categories" value={onlyCategory} onChange={setOnlyCategory} options={categories} className="w-64" />
+          <SearchFilter value={search} onChange={setSearch} placeholder="Service or ID" />
+          <span className="text-[11px] text-gray-500 ml-auto">
+            Showing {shown.length} of {investigations.length}
+          </span>
+        </div>
+      </Panel>
+      {!loading && investigations.length > 0 && shown.length === 0 && (
+        <Panel className="p-10 text-center text-sm text-gray-500">No services match these filters.</Panel>
+      )}
+
       {categories.map((category) => {
-        const rows = investigations.filter((i) => i.category === category);
+        const rows = shown.filter((i) => i.category === category);
         if (rows.length === 0) return null;
         return (
           <div key={category}>

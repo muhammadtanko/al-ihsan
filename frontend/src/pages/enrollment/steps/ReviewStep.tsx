@@ -1,4 +1,5 @@
 import { useEnrollmentFacilities, useHealthPlans } from "../api";
+import { usePreview } from "../PhotoPicker";
 import type { EnrollmentFormState } from "../types";
 
 function Row({ label, value }: { label: string; value: string }) {
@@ -25,6 +26,7 @@ export function ReviewStep({ form }: { form: EnrollmentFormState }) {
   const plan = plans.find((p) => p.id === form.planId);
   const facility = facilities.find((f) => f.id === form.facilityId);
   const { personal, contact, nextOfKin } = form;
+  const photo = usePreview(form.photo);
 
   return (
     <div className="space-y-6">
@@ -32,6 +34,7 @@ export function ReviewStep({ form }: { form: EnrollmentFormState }) {
       <p className="text-sm text-gray-500">Check that everything below is correct before proceeding to payment.</p>
 
       <Section title="Personal">
+        {photo && <img src={photo} alt="Your passport photo" className="w-20 h-20 rounded-lg object-cover border border-gray-200 my-2" />}
         <Row
           label="Full Name"
           value={[personal.firstName, personal.middleName, personal.lastName].filter(Boolean).join(" ")}

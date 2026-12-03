@@ -20,6 +20,8 @@ import {
 import type { Facility, FacilityTier, NewFacilityForm } from "../types";
 import { ChevronRight } from "lucide-react";
 import { FacilityInfoModal } from "../components/InfoModals";
+import { ExportButton } from "../components/ExportButton";
+import { distinct, FilterSelect, matches, SearchFilter } from "../components/Filters";
 
 const EMPTY_FORM: NewFacilityForm = { name: "", code: "", tier: "Primary", lga: "", phone: "" };
 
@@ -95,6 +97,18 @@ export default function FacilitiesPage() {
   const { facilities } = useConsoleData();
   const [open, setOpen] = useState(false);
   const [viewing, setViewing] = useState<Facility | null>(null);
+  const [tier, setTier] = useState("");
+  const [affiliation, setAffiliation] = useState("");
+  const [lga, setLga] = useState("");
+  const [search, setSearch] = useState("");
+  const rows = facilities.filter(
+    (f) =>
+      (!tier || f.tier === tier) &&
+      (!affiliation || f.status === affiliation) &&
+      (!lga || f.lga === lga) &&
+      matches(search, [f.name, f.code, f.phone, f.services]),
+  );
+  const shownFilters = [tier, affiliation, lga, search.trim() && `search "${search.trim()}"`].filter(Boolean).join(", ");
 
   return (
     <div className="space-y-3">
@@ -102,10 +116,24 @@ export default function FacilitiesPage() {
         n="06"
         title="Facilities Registry"
         description="Facilities are records, not users — they interact via WhatsApp with a desk officer mediating. No facility logins in v1."
-        action={<Button variant="primary" onClick={() => setOpen(true)}>+ Add facility</Button>}
+        action={
+          <div className="flex flex-wrap gap-2">
+            <ExportButton dataset="facilities" ids={rows.map((f) => f.id)} filters={shownFilters} />
+            <Button variant="primary" onClick={() => setOpen(true)}>+ Add facility</Button>
+          </div>
+        }
       />
 
       <Panel className="p-3">
+        <div className="flex flex-wrap items-end gap-3 mb-3">
+          <FilterSelect label="Tier" all="All tiers" value={tier} onChange={setTier} options={["Primary", "Secondary", "Tertiary"]} className="w-36" />
+          <FilterSelect label="Affiliation" all="Any" value={affiliation} onChange={setAffiliation} options={distinct(facilities.map((f) => f.status))} className="w-40" />
+          <FilterSelect label="LGA" all="All LGAs" value={lga} onChange={setLga} options={distinct(facilities.map((f) => f.lga))} />
+          <SearchFilter value={search} onChange={setSearch} placeholder="Name, code, service" />
+          <span className="text-[11px] text-gray-500 ml-auto">
+            Showing {rows.length} of {facilities.length}
+          </span>
+        </div>
         <Table>
           <thead>
             <tr>
@@ -123,7 +151,7 @@ export default function FacilitiesPage() {
             </tr>
           </thead>
           <tbody>
-            {facilities.map((f) => (
+            {rows.map((f) => (
               <tr
                 key={f.id}
                 onClick={() => setViewing(f)}

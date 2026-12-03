@@ -1,6 +1,6 @@
 import { Router } from "express";
 import userController from "../controllers/user.controller";
-import { authenticate, requireScreen } from "../middlewares/auth.middleware";
+import { authenticate, requireRole, requireScreen } from "../middlewares/auth.middleware";
 import { ROLE_LABEL } from "../utils/access";
 import { handle, param } from "../utils/http";
 
@@ -47,6 +47,18 @@ export default () => {
               : `Marked ${u.name} (${u.id}) as ${u.status}`,
         metadata: { status: u.status },
       }),
+    ),
+  );
+
+  // Setting someone's password is for administrators alone.
+  api.patch(
+    "/:id/password",
+    requireScreen("hr"),
+    requireRole("administrator"),
+    handle(
+      (req) => userController.setPassword(param(req, "id"), req.body, req.user!),
+      // The password itself is never recorded.
+      (_req, u) => ({ action: "user.password_change", entityType: "user", entityId: u.id, summary: `Changed the password for ${u.name} (${u.id})` }),
     ),
   );
 

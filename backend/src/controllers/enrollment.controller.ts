@@ -1,12 +1,21 @@
 // Public (no login) endpoints behind the website's Enroll Now flow.
-import { Prisma } from "@prisma/client";
+import { Prisma, type Facility, type HealthPlan } from "@prisma/client";
 import { config } from "../config";
 import { prisma } from "../connections/prisma.conn";
-import { enrollmentSchema } from "../models/enrollment.model";
+import { removePhoto, savePhoto } from "../middlewares/photo.middleware";
+import { enrollmentSchema, type EnrollmentInput } from "../models/enrollment.model";
 import { badRequest, notFound } from "../utils/errors";
 import { created, ok } from "../utils/http";
 import { generateEnrollmentNumber, generateMembershipNumber, generateRef } from "../utils/ids";
 import { facilityDto, healthPlanDto } from "../utils/mappers";
+
+const formData = (body: unknown): unknown => {
+  try {
+    return JSON.parse((body as { data?: string }).data ?? "");
+  } catch {
+    throw badRequest("The enrollment details are missing or unreadable");
+  }
+};
 
 class EnrollmentController {
   async plans() {
@@ -29,8 +38,9 @@ class EnrollmentController {
 
   // Payment is simulated until a gateway is chosen: card details are
   // validated but never stored, and a SIM- reference stands in for the gateway's.
-  async enroll(body: unknown) {
-    const input = enrollmentSchema.parse(body);
+  // JSON, or multipart with the form as JSON in `data` and an optional `photo`.
+  async enroll(body: unknown, photo?: Express.Multer.File) {
+    const input = enrollmentSchema.parse(photo ? formData(body) : body);
 
     const [plan, facility] = await Promise.all([
       prisma.healthPlan.findUnique({ where: { id: input.planId } }),
@@ -43,6 +53,23 @@ class EnrollmentController {
       .filter(Boolean)
       .join(" ");
 
+    // Saved only once the form has passed; removed again if the enrollment doesn't go through.
+    const photoName = photo ? await savePhoto(photo) : null;
+    try {
+      return await this.record(input, plan, facility, fullName, photoName);
+    } catch (err) {
+      removePhoto(photoName);
+      throw err;
+    }
+  }
+
+  private async record(
+    input: EnrollmentInput,
+    plan: HealthPlan,
+    facility: Facility,
+    fullName: string,
+    photoName: string | null,
+  ) {
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         const enrollment = await prisma.$transaction(async (tx) => {
@@ -55,6 +82,7 @@ class EnrollmentController {
               id: enrollmentNumber,
               enrollmentNumber,
               source: "Website",
+              photo: photoName,
               name: fullName,
               kad: generateMembershipNumber(),
               firstName: input.personal.firstName,

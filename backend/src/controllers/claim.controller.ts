@@ -1,3 +1,4 @@
+import fs from "fs";
 import path from "path";
 import type { Claim, ClaimDocument, ClaimInvestigation } from "@prisma/client";
 import { prisma } from "../connections/prisma.conn";
@@ -53,9 +54,15 @@ class ClaimController {
       if (input.linked) {
         const request = await prisma.codeRequest.findFirst({
           where: { code: input.linked, status: "Approved", recvFacilityId: facility.id },
+          include: { items: true },
         });
         if (!request) throw badRequest("That authorisation code isn't approved for this facility.");
         linked = `${request.id} / ${request.code}`;
+        // What the medical officer turned down on this code can't be claimed against it.
+        const refused = request.items.find(
+          (item) => item.status === "Rejected" && input.investigations.some((r) => r.investigationId === item.investigationId),
+        );
+        if (refused) throw badRequest(`${refused.name} was not approved on code ${request.code}`);
       }
 
       const prices = await prisma.investigation.findMany({
@@ -271,7 +278,9 @@ class ClaimController {
     if (user.role === "facility" && claim.facilityId !== user.facilityId) throw forbidden();
     const doc = claim.docs.find((d) => d.id === docId);
     if (!doc?.storedName) throw notFound("No file was uploaded for this document");
-    return { filePath: path.join(config.uploadDir, doc.storedName), fileName: doc.file };
+    const filePath = path.join(config.uploadDir, doc.storedName);
+    if (!fs.existsSync(filePath)) throw notFound("The file is missing from storage");
+    return { filePath, fileName: doc.file };
   }
 }
 

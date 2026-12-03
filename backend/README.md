@@ -45,9 +45,10 @@ compose database: `npm run db:seed` with the default `DATABASE_URL`.
 | `JWT_KEY` | – | signing secret for sessions — change it |
 | `JWT_EXPIRES_IN` | `8h` | |
 | `CORS_ORIGINS` | `http://localhost:5173` | comma separated |
-| `UPLOAD_DIR` | `uploads` | claim documents are stored here (a docker volume in compose) |
+| `UPLOAD_DIR` | `uploads` | claim documents are stored here, enrollee photos in `enrollees/` and activity files in `activities/` (a docker volume in compose) |
 | `SEED_PASSWORD` | `Console123!` | password given to every seeded account |
 | `PAYMENT_BANK_NAME`, `PAYMENT_ACCOUNT_NUMBER`, `PAYMENT_ACCOUNT_NAME` | Zenith Bank, 12345678908, Alihsan Health Service | the one account bank-transfer enrollments pay into |
+| `PAYMENT_PROOF_WHATSAPP` | +2348163932113 | the WhatsApp number new enrollees send proof of payment to |
 
 ### Demo accounts
 

@@ -1,22 +1,27 @@
-import type { CodeRequest } from "@prisma/client";
+import type { CodeRequest, CodeRequestItem } from "@prisma/client";
 import { prisma } from "../connections/prisma.conn";
 import type { AuthUser } from "../middlewares/auth.middleware";
-import { newRequestSchema, rejectSchema } from "../models/request.model";
+import { approveRequestSchema, newRequestSchema, rejectRequestSchema } from "../models/request.model";
 import { badRequest, conflict, notFound } from "../utils/errors";
 import { created, ok } from "../utils/http";
 import { nextSeq, pad } from "../utils/ids";
 import { lookupKads } from "../utils/enrollment-lookup";
-import { requestDto } from "../utils/mappers";
+import { requestDto, requestItemDto } from "../utils/mappers";
+
+type RequestRow = CodeRequest & { items: CodeRequestItem[] };
+
+const include = { items: { orderBy: { position: "asc" as const } } };
+const DEFAULT_REASON = "Not clinically justified against the enrollee plan.";
 
 // Pre-authorisation: Pending -> Under Review -> Approved | Rejected,
 // plus whether the decision has been relayed to the facility.
 class RequestController {
-  private async many(rows: CodeRequest[]) {
+  private async many(rows: RequestRow[]) {
     const lookup = await lookupKads(rows.map((r) => r.kad));
     return rows.map((r) => ({ ...requestDto(r), verified: lookup.verified(r.kad) }));
   }
 
-  private async one(row: CodeRequest) {
+  private async one(row: RequestRow) {
     return (await this.many([row]))[0];
   }
 
@@ -25,6 +30,7 @@ class RequestController {
     const own = user.role === "facility" ? user.facilityId ?? "none" : null;
     const requests = await prisma.codeRequest.findMany({
       where: own ? { OR: [{ refFacilityId: own }, { recvFacilityId: own }] } : {},
+      include,
       orderBy: { createdAt: "desc" },
     });
     return ok(await this.many(requests));
@@ -36,7 +42,7 @@ class RequestController {
     if (user.role !== "facility" || !user.facilityId) return ok([]);
     const rows = await prisma.codeRequest.findMany({
       where: { status: "Approved", recvFacilityId: user.facilityId, code: { not: null } },
-      include: { refFacility: true, plan: true },
+      include: { ...include, refFacility: true, plan: true },
       orderBy: { reviewedAt: "desc" },
     });
     // How many claims this facility has already raised against each code.
@@ -54,7 +60,9 @@ class RequestController {
         kad: r.kad,
         phone: r.phone,
         dx: r.dx,
-        proc: r.proc,
+        // What was approved on the code; rejected investigations are listed in `items`.
+        proc: r.items.filter((i) => i.status === "Approved").map((i) => i.name).join(", ") || r.proc,
+        items: r.items.map(requestItemDto),
         plan: r.plan.name,
         referredBy: r.refFacility.name,
         approvedAt: r.reviewedAt?.toISOString() ?? null,
@@ -67,7 +75,7 @@ class RequestController {
     const parsed = newRequestSchema.parse(body);
     // A facility account always requests on its own behalf, whatever the form says.
     if (user.role === "facility" && !user.facilityId) {
-      throw badRequest("This account isn't linked to a facility, so it can't submit code requests.");
+      throw badRequest("This account isn't linked to a facility, so it can't submit pre authorisation code requests.");
     }
     const input = user.role === "facility" ? { ...parsed, refId: user.facilityId! } : parsed;
     const [plan, ref, recv] = await Promise.all([
@@ -78,6 +86,19 @@ class RequestController {
     if (!plan) throw badRequest("Select a valid insurance plan");
     if (!ref || !recv) throw badRequest("Select valid referring and receiving facilities");
 
+    const wanted = input.items ?? [{ investigationId: undefined, name: input.proc }];
+    const ids = wanted.flatMap((i) => (i.investigationId ? [i.investigationId] : []));
+    const prices = await prisma.investigation.findMany({ where: { id: { in: ids } } });
+    const lines = wanted.map((i) => {
+      if (!i.investigationId) return { investigationId: null, name: i.name! };
+      const inv = prices.find((p) => p.id === i.investigationId);
+      if (!inv) throw badRequest(`Unknown investigation: ${i.investigationId}`);
+      return { investigationId: inv.id, name: inv.service };
+    });
+    if (new Set(lines.map((l) => l.investigationId ?? l.name.toLowerCase())).size !== lines.length) {
+      throw badRequest("The same investigation is listed twice");
+    }
+
     const request = await prisma.$transaction(async (tx) => {
       const n = await nextSeq("CR", tx);
       return tx.codeRequest.create({
@@ -87,7 +108,8 @@ class RequestController {
           kad: input.kad,
           phone: input.phone || "—",
           dx: input.dx,
-          proc: input.proc,
+          proc: lines.map((l) => l.name).join(", "),
+          items: { create: lines.map((l, i) => ({ id: `CR-${n}-IT-${i + 1}`, position: i, ...l })) },
           planId: plan.id,
           refFacilityId: ref.id,
           recvFacilityId: recv.id,
@@ -95,14 +117,15 @@ class RequestController {
           createdBy: `${user.name} (${user.title})`,
           createdById: user.id,
         },
+        include,
       });
     });
     return created(await this.one(request));
   }
 
   private async load(id: string) {
-    const request = await prisma.codeRequest.findUnique({ where: { id } });
-    if (!request) throw notFound("Code request not found");
+    const request = await prisma.codeRequest.findUnique({ where: { id }, include });
+    if (!request) throw notFound("Pre authorisation code request not found");
     return request;
   }
 
@@ -112,38 +135,65 @@ class RequestController {
     const updated = await prisma.codeRequest.update({
       where: { id },
       data: { status: "Under Review", reviewedBy: user.name, reviewedById: user.id, reviewStartedAt: new Date() },
+      include,
     });
     return ok(await this.one(updated));
   }
 
-  // Allocates the next authorisation code from the sequence (000469, 000470 …).
-  async approve(id: string, user: AuthUser) {
+  // Approves all or some of the investigations. At least one must be approved; the
+  // request then gets the next authorisation code from the sequence (000469, 000470 …).
+  async approve(id: string, body: unknown, user: AuthUser) {
+    const { items: decisions } = approveRequestSchema.parse(body ?? {});
     const updated = await prisma.$transaction(async (tx) => {
-      const request = await tx.codeRequest.findUnique({ where: { id } });
-      if (!request) throw notFound("Code request not found");
+      const request = await tx.codeRequest.findUnique({ where: { id }, include });
+      if (!request) throw notFound("Pre authorisation code request not found");
       if (request.status !== "Under Review") throw conflict("Only a request under review can be approved");
+
+      const byId = new Map(decisions?.map((d) => [d.id, d]));
+      if (decisions) {
+        const known = new Set(request.items.map((i) => i.id));
+        if (decisions.some((d) => !known.has(d.id)) || request.items.some((i) => !byId.has(i.id))) {
+          throw badRequest("Give a decision for each investigation on this request");
+        }
+        if (decisions.every((d) => !d.approved)) throw badRequest("Nothing is approved — reject the request instead");
+      }
+      for (const item of request.items) {
+        const decision = byId.get(item.id);
+        const approved = decision?.approved ?? true;
+        await tx.codeRequestItem.update({
+          where: { id: item.id },
+          data: { status: approved ? "Approved" : "Rejected", reason: approved ? null : decision?.reason || DEFAULT_REASON },
+        });
+      }
+
       const code = pad(await nextSeq("code", tx), 6);
       return tx.codeRequest.update({
         where: { id },
         data: { status: "Approved", code, reviewedBy: user.name, reviewedById: user.id, reviewedAt: new Date() },
+        include,
       });
     });
     return ok(await this.one(updated));
   }
 
+  // Rejects the request and every investigation on it.
   async reject(id: string, body: unknown, user: AuthUser) {
-    const { reason } = rejectSchema.parse(body ?? {});
+    const input = rejectRequestSchema.parse(body ?? {});
     const request = await this.load(id);
     if (request.status !== "Under Review") throw conflict("Only a request under review can be rejected");
-    const updated = await prisma.codeRequest.update({
-      where: { id },
-      data: {
-        status: "Rejected",
-        reason: reason || "Not clinically justified against the enrollee plan.",
-        reviewedBy: user.name,
-        reviewedById: user.id,
-        reviewedAt: new Date(),
-      },
+    const own = new Map(input.items?.map((i) => [i.id, i.reason]));
+    // The request's reason: the one given, else the per-investigation reasons put together.
+    const combined = request.items.flatMap((i) => (own.get(i.id) ? [`${i.name}: ${own.get(i.id)}`] : [])).join("; ");
+    const reason = input.reason || combined || DEFAULT_REASON;
+    const updated = await prisma.$transaction(async (tx) => {
+      for (const item of request.items) {
+        await tx.codeRequestItem.update({ where: { id: item.id }, data: { status: "Rejected", reason: own.get(item.id) || reason } });
+      }
+      return tx.codeRequest.update({
+        where: { id },
+        data: { status: "Rejected", reason, reviewedBy: user.name, reviewedById: user.id, reviewedAt: new Date() },
+        include,
+      });
     });
     return ok(await this.one(updated));
   }
@@ -158,7 +208,7 @@ class RequestController {
 
     const facility = await prisma.facility.findUnique({ where: { id: request.recvFacilityId } });
     const [updated] = await prisma.$transaction([
-      prisma.codeRequest.update({ where: { id }, data: { sent: "Sent — manual" } }),
+      prisma.codeRequest.update({ where: { id }, data: { sent: "Sent — manual" }, include }),
       prisma.delivery.create({
         data: {
           to: `${facility?.phone ?? "—"} (facility)`,

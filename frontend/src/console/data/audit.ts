@@ -10,10 +10,11 @@ export const AREA_LABEL: Record<string, string> = {
   facility: "Facilities",
   investigation: "Price list",
   transaction: "Transactions",
-  request: "Code requests",
+  request: "Pre authorisation code requests",
   claim: "Claims",
   enrollment: "Enrollment",
   report: "Reports",
+  activity: "Activities",
   audit: "Audit log",
 };
 
@@ -25,6 +26,7 @@ const ACTION_LABEL: Record<string, string> = {
   "user.disable": "User disabled",
   "user.enable": "User re-enabled",
   "user.status": "User status changed",
+  "user.password_change": "Password changed",
   "access.set": "Pages changed",
   "access.reset": "Pages reset",
   "access.reset_all": "All pages reset",
@@ -48,6 +50,11 @@ const ACTION_LABEL: Record<string, string> = {
   "claim.document_download": "Document downloaded",
   "enrollment.create": "Enrolled online",
   "report.export": "Report exported",
+  "activity.create": "Activity registered",
+  "activity.files_add": "Activity files added",
+  "activity.file_remove": "Activity file removed",
+  "activity.remove": "Activity deleted",
+  "activity.report_download": "Report downloaded",
   "audit.export": "Audit log exported",
 };
 

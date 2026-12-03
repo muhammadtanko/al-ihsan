@@ -3,6 +3,9 @@ import { fmtWhen } from "../data/utils";
 import { statusTone } from "../data/utils";
 import { FieldLabel, Table, Tag, Td, Th } from "./blueprint";
 import type { CodeGroup, CodeStats, CodeSummary } from "../types";
+import { useConsoleAuth } from "../auth/ConsoleAuthContext";
+import { ExportButton } from "./ExportButton";
+import { matches, PeriodFilter, SearchFilter, usePeriod } from "./Filters";
 
 // The share of decided requests that were approved and rejected — a split bar plus the
 // counts underneath. Nothing decided yet shows a note instead of a misleading 0%.
@@ -63,17 +66,39 @@ export function CodesList({
   emptyText?: string;
 }) {
   const [show, setShow] = useState<Show>("all");
-  const rows = group.items.filter((r) => show === "all" || r.status === show);
+  const [search, setSearch] = useState("");
+  const period = usePeriod();
+  const { screens } = useConsoleAuth();
+  const canExport = (["requests", "queue", "dashboard", "facility-portal"] as const).some((s) => screens.includes(s));
+
+  const inView = group.items.filter(
+    (r) => period.includes(r.reviewedAt) && matches(search, [r.id, r.name, r.kad, r.code, r.proc, r.dx, r.refName, r.recvName]),
+  );
+  const rows = inView.filter((r) => show === "all" || r.status === show);
+  const narrowed = period.mode !== "all" || !!search.trim();
   const tabs: { value: Show; label: string; n: number }[] = [
-    { value: "all", label: "All", n: group.items.length },
-    { value: "Approved", label: "Approved", n: group.stats.approved },
-    { value: "Rejected", label: "Rejected", n: group.stats.rejected },
+    { value: "all", label: "All", n: inView.length },
+    { value: "Approved", label: "Approved", n: narrowed ? inView.filter((r) => r.status === "Approved").length : group.stats.approved },
+    { value: "Rejected", label: "Rejected", n: narrowed ? inView.filter((r) => r.status === "Rejected").length : group.stats.rejected },
   ];
 
   if (group.items.length === 0) return <p className="text-sm text-gray-500 py-3">{emptyText}</p>;
 
   return (
     <div>
+      <div className="flex flex-wrap items-end gap-3 mb-2">
+        <PeriodFilter period={period} label="Decided in" />
+        <SearchFilter value={search} onChange={setSearch} placeholder="Ref, name, code, facility" />
+        {canExport && (
+          <span className="ml-auto">
+            <ExportButton
+              dataset="requests"
+              ids={rows.map((r) => r.id)}
+              filters={[show !== "all" && show, period.mode !== "all" && `decided ${period.label}`, search.trim() && `search "${search.trim()}"`].filter(Boolean).join(", ")}
+            />
+          </span>
+        )}
+      </div>
       <div className="inline-flex border border-[#2E324D]/20 mb-2" role="group" aria-label="Outcome">
         {tabs.map((t) => (
           <button
@@ -114,7 +139,11 @@ export function CodesList({
                   <div className="text-[11px] text-gray-500 font-mono">{r.kad}</div>
                 </Td>
                 <Td className="text-sm max-w-[200px]">
-                  <div>{r.proc}</div>
+                  {r.items.map((i) => (
+                    <div key={i.id} className={i.status === "Rejected" ? "line-through text-gray-400" : ""} title={i.reason ?? undefined}>
+                      {i.name}
+                    </div>
+                  ))}
                   <div className="text-[11px] text-gray-500">{r.dx}</div>
                 </Td>
                 <Td className="text-xs">

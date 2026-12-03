@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { prisma } from "../connections/prisma.conn";
-import type { AuthUser } from "../middlewares/auth.middleware";
-import { registerUserSchema, setStatusSchema } from "../models/user.model";
+import { signToken, type AuthUser } from "../middlewares/auth.middleware";
+import { registerUserSchema, setPasswordSchema, setStatusSchema } from "../models/user.model";
 import { ROLE_DEPT, ROLE_LABEL } from "../utils/access";
 import { badRequest, conflict, forbidden, notFound } from "../utils/errors";
 import { created, ok } from "../utils/http";
@@ -47,6 +47,21 @@ class UserController {
     }
     const updated = await prisma.user.update({ where: { id }, data: { status } });
     return ok(userDto(updated));
+  }
+
+  // An administrator sets a new password for anyone. Their existing sessions end; when
+  // administrators change their own, a fresh token keeps this session signed in.
+  async setPassword(id: string, body: unknown, actor: AuthUser) {
+    const { password } = setPasswordSchema.parse(body);
+    if (!(await prisma.user.findUnique({ where: { id }, select: { id: true } }))) throw notFound("User not found");
+    const updated = await prisma.user.update({
+      where: { id },
+      data: { passwordHash: await bcrypt.hash(password, 10), passwordVersion: { increment: 1 } },
+    });
+    return ok({
+      ...userDto(updated),
+      token: updated.id === actor.id ? signToken(updated.id, updated.role, updated.passwordVersion) : null,
+    });
   }
 
   // Register a staff member (or a facility account) from HR / Staff.

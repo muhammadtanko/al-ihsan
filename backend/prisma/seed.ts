@@ -128,7 +128,7 @@ const templates = [
   { name: "Policy activated", channel: "Email", event: "policy.activated", body: "Dear {first_name}, your {plan_name} policy is now active until {expiry_date}." },
   { name: "Policy expiring — 30 days", channel: "Email", event: "policy.expiring", body: "Dear {first_name}, your policy expires on {expiry_date}. Renew to stay covered." },
   { name: "Payment confirmed", channel: "Email", event: "payment.confirmed", body: "We received N{amount} for {plan_name}. Reference {gateway_ref}." },
-  { name: "Code approved", channel: "WhatsApp", event: "code.approved", body: "{scheme} {tpa}/{receiving_facility}/{code_number}/{decision}" },
+  { name: "Code approved", channel: "WhatsApp", event: "code.approved", body: "{scheme}/{tpa}/{enrollee_name}/{code_number}/{decision}" },
   { name: "Code rejected", channel: "WhatsApp", event: "code.rejected", body: "Request for {enrollee_name} ({enrollee_no}) declined: {reason}" },
 ];
 
@@ -151,10 +151,11 @@ async function main() {
   console.log("Seeding database…");
 
   // Wipe in dependency order.
+  await prisma.activity.deleteMany(); // their file records go with them
   await prisma.claimDocument.deleteMany();
   await prisma.claimInvestigation.deleteMany();
   await prisma.claim.deleteMany();
-  await prisma.codeRequest.deleteMany();
+  await prisma.codeRequest.deleteMany(); // their items go with them
   await prisma.transaction.deleteMany(); // before enrollees: payments point at them
   await prisma.enrollee.deleteMany();
   await prisma.planBenefit.deleteMany();
@@ -254,6 +255,19 @@ async function main() {
         sortOrder: ci * 100 + ii,
       })),
     ),
+  });
+  // Each demo request asks for one investigation, decided the same way as the request.
+  const priced = await prisma.investigation.findMany({ select: { id: true, service: true } });
+  await prisma.codeRequestItem.createMany({
+    data: requests.map((r) => ({
+      id: `${r.id}-IT-1`,
+      requestId: r.id,
+      position: 0,
+      investigationId: priced.find((i) => i.service === r.proc)?.id ?? null,
+      name: r.proc,
+      status: r.status === "Approved" || r.status === "Rejected" ? r.status : "Pending",
+      reason: r.reason,
+    })),
   });
 
   await prisma.diagnosis.createMany({

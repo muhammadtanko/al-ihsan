@@ -99,7 +99,7 @@ export function UserInfoModal({ user, onClose }: { user: ManagedUser | null; onC
           {codes.isLoading && <p className="text-sm text-gray-500 py-4">Loading…</p>}
           {codes.error && <p className="text-sm text-[#EC3338] py-4">{errorMessage(codes.error)}</p>}
           {data && !showDecided && !showRequested && (
-            <p className="text-sm text-gray-500 py-4">No code requests are tied to this person.</p>
+            <p className="text-sm text-gray-500 py-4">No pre authorisation code requests are tied to this person.</p>
           )}
           {showDecided && data && (
             <CodesBlock
@@ -170,7 +170,7 @@ export function FacilityInfoModal({ facility, onClose }: { facility: Facility | 
               <div className="grid gap-3 sm:grid-cols-2 mt-3">
                 <CodeStatsCard
                   title="Requested by this facility"
-                  subtitle="Share of its code requests that were approved or rejected"
+                  subtitle="Share of its pre authorisation code requests that were approved or rejected"
                   stats={data.requested.stats}
                 />
                 <CodeStatsCard

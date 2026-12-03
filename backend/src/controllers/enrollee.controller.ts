@@ -1,5 +1,9 @@
+import fs from "fs";
+import path from "path";
 import { z } from "zod";
 import { prisma } from "../connections/prisma.conn";
+import { PHOTO_DIR } from "../middlewares/photo.middleware";
+import { notFound } from "../utils/errors";
 import { ok } from "../utils/http";
 import { enrolleeStatus } from "../utils/enrollee-status";
 import { enrolleeDto, transactionDto } from "../utils/mappers";
@@ -25,6 +29,15 @@ class EnrolleeController {
     const paymentsOf = (e: { id: string; name: string }) =>
       transactions.filter((t) => (t.enrolleeId ? t.enrolleeId === e.id : t.who === e.name)).map(transactionDto);
     return ok(enrollees.map((e) => ({ ...enrolleeDto(e), transactions: paymentsOf(e) })));
+  }
+
+  // Where an enrollee's passport photo sits on disk.
+  async photoPath(id: string) {
+    const row = await prisma.enrollee.findUnique({ where: { id }, select: { photo: true } });
+    if (!row?.photo) throw notFound("There is no photo for this enrollee");
+    const file = path.join(PHOTO_DIR, row.photo);
+    if (!fs.existsSync(file)) throw notFound("The photo file is missing");
+    return file;
   }
 
   // Is this enrollee number on file here? If so, the basics the request and claim forms

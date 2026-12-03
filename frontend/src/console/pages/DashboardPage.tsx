@@ -4,19 +4,29 @@ import { useConsoleData } from "../data/ConsoleDataContext";
 import { useDashboard, useReviewerKpis } from "../data/hooks";
 import { fmtDuration, fmtN, statusTone } from "../data/utils";
 import { ModuleHeader, Panel, Table, Tag, Td, Th } from "../components/blueprint";
+import { ExportButton } from "../components/ExportButton";
 import { RequestDetailModal } from "../components/dialogs";
 import { useConsoleAuth } from "../auth/ConsoleAuthContext";
+import { PeriodFilter, usePeriod } from "../components/Filters";
 
 // How each medical officer is doing, side by side: what they decided and how long it took.
 function ReviewerPerformance() {
-  const { data, isLoading, error } = useReviewerKpis();
+  const period = usePeriod();
+  const dates: Record<string, string> = period.from && period.to ? { from: period.from, to: period.to } : {};
+  const { data, isLoading, error } = useReviewerKpis(dates);
   const slow = (rate: number | null) => (rate === null ? "" : rate >= 80 ? "text-green-700" : rate >= 50 ? "text-amber-700" : "text-[#EC3338]");
 
   return (
     <Panel className="p-4">
       <div className="flex justify-between items-baseline mb-1">
-        <h3 className="text-base m-0">Medical officer performance</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+          <h3 className="text-base m-0">Medical officer performance</h3>
+          <ExportButton dataset="reviewers" params={dates} filters={period.mode === "all" ? undefined : `decided ${period.label}`} />
+        </div>
         <span className="text-[11px] text-gray-500">time = from request to decision</span>
+      </div>
+      <div className="mb-3">
+        <PeriodFilter period={period} label="Decisions made in" />
       </div>
       {isLoading && <p className="text-sm text-gray-500 py-4">Loading…</p>}
       {error && <p className="text-sm text-[#EC3338] py-4">{error.message}</p>}
@@ -45,7 +55,7 @@ function ReviewerPerformance() {
                 </Td>
                 <Td right className="font-medium">
                   {o.codes.decided}
-                  <div className="text-[11px] font-normal text-gray-500">{o.codes.last7Days} in 7 days</div>
+                  {period.mode === "all" && <div className="text-[11px] font-normal text-gray-500">{o.codes.last7Days} in 7 days</div>}
                 </Td>
                 <Td right>
                   {o.codes.approvalRate === null ? (
@@ -150,7 +160,7 @@ export default function DashboardPage() {
         <StatCard
           label="Awaiting review"
           value={review.queueSize}
-          meta={`${review.pendingRequests} code requests · ${review.pendingClaims} claims`}
+          meta={`${review.pendingRequests} pre authorisation code requests · ${review.pendingClaims} claims`}
         />
         <StatCard label="Claims pipeline" value={fmtN(review.claimsPipeline)} meta="submitted + under review + approved" />
         <StatCard label="Codes issued" value={codes.approved} meta={`${apprPct}% approval rate`} />
@@ -209,7 +219,7 @@ export default function DashboardPage() {
 
       <Panel className="p-4">
         <div className="flex justify-between items-baseline mb-1">
-          <h3 className="text-base m-0">Recent code requests</h3>
+          <h3 className="text-base m-0">Recent pre authorisation code requests</h3>
           <button onClick={() => navigate("/console/requests")} className="text-sm text-[#5d7416] hover:underline">
             Open module 02
           </button>

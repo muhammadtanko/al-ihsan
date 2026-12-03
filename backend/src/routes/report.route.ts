@@ -50,5 +50,26 @@ export default () => {
     }
   });
 
+  api.get("/facility-summary", requireScreen("reports"), async (req, res, next) => {
+    try {
+      if (req.query.format === "csv") {
+        const { body, filename } = await reportController.facilitySummaryCsv(req.query);
+        await recordAudit(req, {
+          action: "report.export",
+          entityType: "report",
+          summary: `Exported the facility monthly summary (${filename})`,
+          metadata: { filters: { ...req.query, format: undefined } },
+        });
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+        res.send(body);
+        return;
+      }
+      await handle(() => reportController.facilitySummaryReport(req.query))(req, res, next);
+    } catch (err) {
+      next(err);
+    }
+  });
+
   return api;
 };

@@ -24,8 +24,8 @@ declare global {
   }
 }
 
-export function signToken(userId: string, role: string): string {
-  return jwt.sign({ sub: userId, role }, config.webToken.secretKey, {
+export function signToken(userId: string, role: string, passwordVersion = 0): string {
+  return jwt.sign({ sub: userId, role, pv: passwordVersion }, config.webToken.secretKey, {
     expiresIn: config.webToken.expiresIn as jwt.SignOptions["expiresIn"],
   });
 }
@@ -46,6 +46,7 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
 
     const user = await prisma.user.findUnique({ where: { id: String(payload.sub) } });
     if (!user || user.status === "Disabled") throw unauthorized("This account is no longer active");
+    if (Number(payload.pv ?? 0) !== user.passwordVersion) throw unauthorized("Your password was changed. Please sign in again.");
 
     req.user = {
       id: user.id,

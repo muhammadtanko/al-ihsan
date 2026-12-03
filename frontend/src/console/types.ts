@@ -26,7 +26,9 @@ export type ScreenId =
   | "investigation-prices"
   | "access"
   | "approved-claims"
-  | "audit";
+  | "audit"
+  | "activities"
+  | "reports";
 
 export type UserStatus = "Active" | "On leave" | "Disabled";
 
@@ -82,7 +84,8 @@ export interface ApprovedCode {
   kad: string;
   phone: string;
   dx: string;
-  proc: string;
+  proc: string; // the approved investigations
+  items: RequestItem[];
   plan: string;
   referredBy: string;
   approvedAt: string | null;
@@ -175,6 +178,7 @@ export interface CodeStats {
 
 export interface CodeSummary {
   id: string;
+  items: RequestItem[];
   name: string;
   kad: string;
   dx: string;
@@ -268,6 +272,7 @@ export type EnrolleeSource = "KADCHMA" | "Website";
 export interface Enrollee {
   id: string;
   source: EnrolleeSource;
+  hasPhoto: boolean;
   name: string;
   firstName: string | null;
   middleName: string | null;
@@ -308,8 +313,19 @@ export interface Enrollee {
 
 export type RequestStatus = "Pending" | "Under Review" | "Approved" | "Rejected";
 
+// One investigation asked for on a code request; the medical officer decides each.
+export interface RequestItem {
+  id: string;
+  investigationId: string | null; // from the price list; null when typed by hand
+  name: string;
+  status: "Pending" | "Approved" | "Rejected";
+  reason: string | null;
+}
+
 export interface CodeRequest {
   id: string;
+  createdIso: string; // when it was recorded, unformatted (for filtering)
+  items: RequestItem[];
   name: string;
   kad: string;
   phone: string;
@@ -370,6 +386,7 @@ export interface ClaimInvestigationItem {
 
 export interface Claim {
   id: string;
+  createdIso: string; // when it was submitted, unformatted (for filtering)
   name: string;
   kad: string;
   facId: string;
@@ -430,7 +447,9 @@ export interface MessageTemplate {
 export type DeliveryStatus = "Delivered" | "Sent" | "Sent — manual" | "Queued" | "Failed";
 
 export interface Delivery {
+  id: string;
   time: string;
+  timeIso: string; // unformatted, for filtering
   to: string;
   ch: NotificationChannel;
   tmpl: string;
@@ -443,7 +462,7 @@ export interface NewRequestForm {
   kad: string;
   phone: string;
   dx: string;
-  proc: string;
+  items: { investigationId?: string; name: string }[];
   planId: string;
   refId: string;
   recvId: string;

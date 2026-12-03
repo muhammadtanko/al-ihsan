@@ -37,6 +37,7 @@ export interface CardDetails {
 }
 
 export interface EnrollmentFormState {
+  photo: File | null; // passport photo, uploaded with the form
   personal: PersonalInfo;
   contact: ContactInfo;
   nextOfKin: NextOfKinInfo;
@@ -53,6 +54,7 @@ export interface EnrollmentResult {
 }
 
 export const EMPTY_FORM: EnrollmentFormState = {
+  photo: null,
   personal: { firstName: "", lastName: "", middleName: "", dateOfBirth: "", gender: "", maritalStatus: "" },
   contact: { email: "", phone: "", address: "", lga: "" },
   nextOfKin: { fullName: "", relationship: "", phone: "" },

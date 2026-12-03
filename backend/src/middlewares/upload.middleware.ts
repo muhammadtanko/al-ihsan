@@ -22,6 +22,7 @@ const upload = multer({
       cb(null, `${crypto.randomUUID().replace(/-/g, "")}${path.extname(file.originalname).toLowerCase()}`),
   }),
   limits: { fileSize: MAX_FILE_SIZE },
+  defParamCharset: "utf8", // keep dashes and accents in file names readable
   fileFilter: (_req, file, cb) => {
     if (!ALLOWED_TYPES.includes(file.mimetype)) {
       return cb(badRequest("Invalid file type. Only PDF and images are allowed."));

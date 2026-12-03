@@ -1,9 +1,12 @@
 // Database rows -> the JSON the API returns. Passwords never leave this file's reach.
 import type {
+  Activity,
+  ActivityFile,
   Claim,
   ClaimDocument,
   ClaimInvestigation,
   CodeRequest,
+  CodeRequestItem,
   Delivery,
   Enrollee,
   Facility,
@@ -62,6 +65,7 @@ export type EnrolleeRow = Enrollee & {
 export const enrolleeDto = (e: EnrolleeRow) => ({
   id: e.id,
   source: e.source as "KADCHMA" | "Website",
+  hasPhoto: !!e.photo, // fetched from /enrollee/:id/photo
   name: e.name,
   firstName: e.firstName,
   middleName: e.middleName,
@@ -96,7 +100,16 @@ export const enrolleeDto = (e: EnrolleeRow) => ({
   createdAt: e.createdAt,
 });
 
-export const requestDto = (r: CodeRequest) => ({
+export const requestItemDto = (i: CodeRequestItem) => ({
+  id: i.id,
+  investigationId: i.investigationId,
+  name: i.name,
+  status: i.status as "Pending" | "Approved" | "Rejected",
+  reason: i.reason,
+});
+
+export const requestDto = (r: CodeRequest & { items: CodeRequestItem[] }) => ({
+  items: r.items.map(requestItemDto),
   id: r.id,
   name: r.name,
   kad: r.kad,
@@ -187,9 +200,24 @@ export const templateDto = (t: MessageTemplate) => ({
 });
 
 export const deliveryDto = (d: Delivery) => ({
+  id: String(d.id),
   time: d.time,
   to: d.to,
   ch: d.channel,
   tmpl: d.template,
   status: d.status,
+});
+
+export const activityDto = (a: Activity & { files: ActivityFile[] }) => ({
+  id: a.id,
+  title: a.title,
+  category: a.category,
+  date: a.date,
+  location: a.location,
+  description: a.description,
+  createdBy: a.createdBy,
+  createdById: a.createdById,
+  createdAt: a.createdAt,
+  // The stored file name stays on the server; files are fetched by id.
+  files: a.files.map((f) => ({ id: f.id, kind: f.kind as "report" | "image", name: f.name, mime: f.mime, size: f.size })),
 });

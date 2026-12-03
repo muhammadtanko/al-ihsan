@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Trash2 } from "lucide-react";
 import { statusTone } from "../data/utils";
 import { useNavigate } from "react-router-dom";
 import { useConsoleData } from "../data/ConsoleDataContext";
@@ -22,10 +23,12 @@ import {
   Th,
 } from "../components/blueprint";
 import { RequestDetailModal } from "../components/dialogs";
+import { ExportButton } from "../components/ExportButton";
+import { distinct, FilterSelect, matches, PeriodFilter, SearchFilter, usePeriod } from "../components/Filters";
 import { minLength, phoneProblem, required, useFormValidation } from "../components/useFormValidation";
 import type { NewRequestForm } from "../types";
 
-const EMPTY_FORM: NewRequestForm = { wa: "", name: "", kad: "", phone: "", dx: "", proc: "", planId: "P1", refId: "F3", recvId: "F1" };
+const EMPTY_FORM: NewRequestForm = { wa: "", name: "", kad: "", phone: "", dx: "", items: [], planId: "P1", refId: "F3", recvId: "F1" };
 
 const OTHER = "__other__";
 
@@ -45,8 +48,9 @@ function NewRequestDialog({ open, onClose }: { open: boolean; onClose: () => voi
   // The receiving facility may be the requesting facility itself.
   const recvId = form.recvId;
   const [saving, setSaving] = useState(false);
-  // "" = nothing picked yet, OTHER = typed by hand, otherwise an investigation's service name.
-  const [procChoice, setProcChoice] = useState("");
+  // An investigation that isn't on the price list is typed here, then added.
+  const [typing, setTyping] = useState(false);
+  const [custom, setCustom] = useState("");
   const [dxChoice, setDxChoice] = useState("");
 
   // The enrollee number comes first: if that person is on file here, their details fill in.
@@ -71,11 +75,25 @@ function NewRequestDialog({ open, onClose }: { open: boolean; onClose: () => voi
     name: required(form.name, "Enter the enrollee's name.") ?? minLength(form.name, 2, "The name is too short."),
     phone: phoneProblem(form.phone),
     dx: required(form.dx, dxChoice === OTHER ? "Enter the diagnosis." : "Choose a diagnosis."),
-    proc: required(form.proc, procChoice === OTHER ? "Enter the investigation or procedure." : "Choose an investigation or procedure."),
+    items: form.items.length === 0 && !custom.trim() ? "Add at least one investigation or procedure." : undefined,
   }));
 
   const set = (name: keyof NewRequestForm) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [name]: e.target.value }));
+
+  // Anything still sitting in the "Other" box counts as part of the request.
+  const withCustom = () => {
+    const name = custom.trim();
+    return !name || form.items.some((i) => i.name.toLowerCase() === name.toLowerCase())
+      ? form.items
+      : [...form.items, { name }];
+  };
+  const addCustom = () => {
+    setForm((f) => ({ ...f, items: withCustom() }));
+    setCustom("");
+    setTyping(false);
+  };
+  const chosen = new Set(form.items.map((i) => i.investigationId));
 
   const handleSubmit = async () => {
     if (!v.attempt()) {
@@ -83,11 +101,12 @@ function NewRequestDialog({ open, onClose }: { open: boolean; onClose: () => voi
       return;
     }
     setSaving(true);
-    const id = await submitCodeRequest({ ...form, recvId });
+    const id = await submitCodeRequest({ ...form, items: withCustom(), recvId });
     setSaving(false);
     if (!id) return; // the reason was shown as a toast; keep the form so nothing is lost
     setForm(blankForm());
-    setProcChoice("");
+    setTyping(false);
+    setCustom("");
     setDxChoice("");
     setFilled(null);
     v.reset();
@@ -106,7 +125,7 @@ function NewRequestDialog({ open, onClose }: { open: boolean; onClose: () => voi
 
   return (
     <Modal open={open} onClose={onClose} width="760px">
-      <DialogTitle>New code request — intake</DialogTitle>
+      <DialogTitle>New pre authorisation code request — intake</DialogTitle>
       {ownFacilityId ? (
         <p className="text-sm text-gray-500 mb-2">
           Request pre-authorisation for an enrollee. It goes to the medical officers&apos; queue; once approved, the code
@@ -200,41 +219,80 @@ function NewRequestDialog({ open, onClose }: { open: boolean; onClose: () => voi
             />
           )}
         </Field>
-        <Field label="Investigation / procedure" required className="col-span-2" error={v.shown("proc")}>
-          <Select
+        <div className="col-span-2">
+          <Field
+            label="Investigations / procedures"
             required
-            invalid={!!v.shown("proc") && procChoice !== OTHER}
-            value={procChoice}
-            onChange={(e) => {
-              setProcChoice(e.target.value);
-              setForm((f) => ({ ...f, proc: e.target.value === OTHER ? "" : e.target.value }));
-            }}
+            error={v.shown("items")}
+            hint="Add every investigation being requested — the medical officer approves or rejects each one."
           >
-            <option value="">Select investigation / procedure</option>
-            {[...new Set(investigations.map((i) => i.category))].map((category) => (
-              <optgroup key={category} label={category}>
-                {investigations
-                  .filter((i) => i.category === category)
-                  .map((i) => (
-                    <option key={i.id} value={i.service}>
-                      {i.service}
-                    </option>
-                  ))}
-              </optgroup>
-            ))}
-            <option value={OTHER}>Other — not on the list…</option>
-          </Select>
-          {procChoice === OTHER && (
-            <Input
-              required
-              invalid={!!v.shown("proc")}
-              className="mt-2"
-              value={form.proc}
-              onChange={set("proc")}
-              placeholder="What the facility is requesting authorisation for"
-            />
+            <Select
+              invalid={!!v.shown("items") && !typing}
+              value=""
+              onChange={(e) => {
+                if (e.target.value === OTHER) return setTyping(true);
+                const inv = investigations.find((i) => i.id === e.target.value);
+                if (inv) setForm((f) => ({ ...f, items: [...f.items, { investigationId: inv.id, name: inv.service }] }));
+              }}
+              aria-label="Add an investigation or procedure"
+            >
+              <option value="">+ Add an investigation / procedure…</option>
+              {[...new Set(investigations.map((i) => i.category))].map((category) => (
+                <optgroup key={category} label={category}>
+                  {investigations
+                    .filter((i) => i.category === category)
+                    .map((i) => (
+                      <option key={i.id} value={i.id} disabled={chosen.has(i.id)}>
+                        {i.service}
+                        {chosen.has(i.id) ? " (added)" : ""}
+                      </option>
+                    ))}
+                </optgroup>
+              ))}
+              <option value={OTHER}>Other — not on the list…</option>
+            </Select>
+          </Field>
+          {typing && (
+            <div className="flex gap-2 mt-2">
+              <Input
+                autoFocus
+                invalid={!!v.shown("items")}
+                value={custom}
+                onChange={(e) => setCustom(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addCustom();
+                  }
+                }}
+                placeholder="What the facility is requesting authorisation for"
+                aria-label="Investigation or procedure not on the list"
+              />
+              <Button onClick={addCustom} disabled={!custom.trim()}>
+                Add
+              </Button>
+            </div>
           )}
-        </Field>
+          {form.items.length > 0 && (
+            <ul className="mt-2 border border-black/10 divide-y divide-black/5">
+              {form.items.map((item, n) => (
+                <li key={item.investigationId ?? item.name} className="flex items-center gap-3 px-3 py-2">
+                  <span className="text-[11px] text-gray-400 w-4 shrink-0">{n + 1}</span>
+                  <span className="flex-1 text-sm text-[#2E324D] break-words">{item.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, items: f.items.filter((x) => x !== item) }))}
+                    className="p-1 text-gray-400 hover:text-[#EC3338] shrink-0"
+                    aria-label={`Remove ${item.name}`}
+                    title="Remove"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
         <Field label="Referring facility" hint={ownFacilityId ? "Your facility — requests are sent in its name." : undefined}>
           {ownFacilityId ? (
             <Input value={ownFacility?.name ?? "—"} readOnly disabled className="bg-gray-50" />
@@ -248,7 +306,7 @@ function NewRequestDialog({ open, onClose }: { open: boolean; onClose: () => voi
             </Select>
           )}
         </Field>
-        <Field label="Receiving facility — appears in the code string">
+        <Field label="Receiving facility">
           <Select value={recvId} onChange={set("recvId")}>
             {facilities.map((f) => (
               <option key={f.id} value={f.id}>
@@ -280,7 +338,7 @@ function NewRequestDialog({ open, onClose }: { open: boolean; onClose: () => voi
 }
 
 export default function CodeRequestsPage() {
-  const { requests, requestView } = useConsoleData();
+  const { requests, requestView, facilities, plans } = useConsoleData();
   const { user } = useConsoleAuth();
   const navigate = useNavigate();
   const [selected, setSelected] = useState<string | null>(null);
@@ -289,38 +347,82 @@ export default function CodeRequestsPage() {
   const canCreate = user?.role === "administrator" || user?.role === "desk-officer" || user?.role === "facility";
   const canReview = user?.role === "administrator" || user?.role === "medical-officer";
 
-  const counts = {
-    pending: requests.filter((r) => r.status === "Pending").length,
-    review: requests.filter((r) => r.status === "Under Review").length,
-    approved: requests.filter((r) => r.status === "Approved").length,
-    rejected: requests.filter((r) => r.status === "Rejected").length,
-  };
+  const period = usePeriod();
+  const [facilityId, setFacilityId] = useState("");
+  const [side, setSide] = useState(""); // "" = either side, otherwise "ref" or "recv"
+  const [status, setStatus] = useState("");
+  const [planId, setPlanId] = useState("");
+  const [reviewer, setReviewer] = useState("");
+  const [search, setSearch] = useState("");
 
-  const rows = requests.map((r) => requestView(r.id)!);
+  const all = requests.map((r) => requestView(r.id)!);
+  // Everything but the status, so the status counts describe the current view.
+  const inView = all.filter(
+    (r) =>
+      period.includes(r.createdIso) &&
+      (!facilityId || (side !== "recv" && r.refId === facilityId) || (side !== "ref" && r.recvId === facilityId)) &&
+      (!planId || r.planId === planId) &&
+      (!reviewer || r.reviewedBy === reviewer) &&
+      matches(search, [r.id, r.name, r.kad, r.code, r.proc, r.dx]),
+  );
+  const rows = inView.filter((r) => !status || r.status === status);
+  const of = (s: string) => inView.filter((r) => r.status === s).length;
+  const counts = { pending: of("Pending"), review: of("Under Review"), approved: of("Approved"), rejected: of("Rejected") };
+  const shownFilters = [
+    period.mode !== "all" && period.label,
+    facilityId && `${facilities.find((f) => f.id === facilityId)?.name}${side === "ref" ? " (referring)" : side === "recv" ? " (receiving)" : ""}`,
+    status,
+    planId && plans.find((p) => p.id === planId)?.name,
+    reviewer && `decided by ${reviewer}`,
+    search.trim() && `search "${search.trim()}"`,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <div className="space-y-3">
       <ModuleHeader
         n="02"
-        title="Code Requests — Pre-Authorisation"
+        title="Pre Authorisation Code Requests"
         description="Facilities send requests over WhatsApp; a desk officer records them here (manual channel)."
         action={
-          canCreate && (
-            <Button variant="primary" onClick={() => setNewOpen(true)}>
-              + New code request
-            </Button>
-          )
+          <div className="flex flex-wrap gap-2">
+            <ExportButton dataset="requests" ids={rows.map((r) => r.id)} filters={shownFilters} />
+            {canCreate && (
+              <Button variant="primary" onClick={() => setNewOpen(true)}>
+                + New pre authorisation code request
+              </Button>
+            )}
+          </div>
         }
       />
 
-      <div className="flex gap-2 flex-wrap">
+      <Panel className="p-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <PeriodFilter period={period} label="Created in" />
+          <FilterSelect label="Facility" all="All facilities" value={facilityId} onChange={setFacilityId} options={facilities.map((f) => ({ value: f.id, label: f.name }))} className="w-56" />
+          {facilityId && (
+            <FilterSelect label="Facility is" all="Either side" value={side} onChange={setSide} options={[{ value: "ref", label: "Referring" }, { value: "recv", label: "Receiving" }]} className="w-36" />
+          )}
+          <FilterSelect label="Status" all="Any status" value={status} onChange={setStatus} options={["Pending", "Under Review", "Approved", "Rejected"]} className="w-36" />
+          <FilterSelect label="Plan" all="All plans" value={planId} onChange={setPlanId} options={plans.map((p) => ({ value: p.id, label: p.name }))} />
+          <FilterSelect label="Decided by" all="Anyone" value={reviewer} onChange={setReviewer} options={distinct(all.map((r) => r.reviewedBy))} />
+          <SearchFilter value={search} onChange={setSearch} placeholder="Name, number, code, service" />
+        </div>
+      </Panel>
+
+      <div className="flex gap-2 flex-wrap items-center">
         <Tag tone={statusTone("Pending")}>{counts.pending} pending</Tag>
         <Tag tone={statusTone("Under Review")}>{counts.review} under review</Tag>
         <Tag tone={statusTone("Approved")}>{counts.approved} approved</Tag>
         <Tag tone={statusTone("Rejected")}>{counts.rejected} rejected</Tag>
+        <span className="text-[11px] text-gray-500 ml-auto">
+          Showing {rows.length} of {all.length}
+        </span>
       </div>
 
       <Panel className="p-3">
+        {rows.length === 0 && <p className="py-8 text-center text-sm text-gray-500">No requests match these filters.</p>}
         <Table>
           <thead>
             <tr>
@@ -352,6 +454,7 @@ export default function CodeRequestsPage() {
                 </Td>
                 <Td>
                   <Tag tone={r.tone}>{r.status}</Tag>
+                  {r.partial && <div className="text-[11px] text-amber-700 mt-0.5 whitespace-nowrap">{r.partial}</div>}
                 </Td>
                 <Td mono>{r.codeShow}</Td>
                 <Td className="text-xs text-gray-500">{r.createdAt}</Td>

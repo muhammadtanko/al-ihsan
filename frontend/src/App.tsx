@@ -43,6 +43,8 @@ import NotificationsPage from "./console/pages/NotificationsPage";
 import FacilityPortalPage from "./console/pages/FacilityPortalPage";
 import InvestigationsAdminPage from "./console/pages/InvestigationsAdminPage";
 import AccessControlPage from "./console/pages/AccessControlPage";
+import ActivitiesPage from "./console/pages/ActivitiesPage";
+import ReportsPage from "./console/pages/ReportsPage";
 import ApprovedClaimsPage from "./console/pages/ApprovedClaimsPage";
 import AuditPage from "./console/pages/AuditPage";
 
@@ -222,6 +224,22 @@ function App() {
                 element={
                   <ConsoleRoleRoute screen="audit">
                     <AuditPage />
+                  </ConsoleRoleRoute>
+                }
+              />
+              <Route
+                path="activities"
+                element={
+                  <ConsoleRoleRoute screen="activities">
+                    <ActivitiesPage />
+                  </ConsoleRoleRoute>
+                }
+              />
+              <Route
+                path="reports"
+                element={
+                  <ConsoleRoleRoute screen="reports">
+                    <ReportsPage />
                   </ConsoleRoleRoute>
                 }
               />

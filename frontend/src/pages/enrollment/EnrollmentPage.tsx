@@ -130,7 +130,13 @@ export default function EnrollmentPage() {
           )}
 
           {step === 1 && (
-            <PersonalStep value={form.personal} onChange={(patch) => update("personal", patch)} errors={errors} />
+            <PersonalStep
+              value={form.personal}
+              onChange={(patch) => update("personal", patch)}
+              errors={errors}
+              photo={form.photo}
+              onPhotoChange={(photo) => setForm((f) => ({ ...f, photo }))}
+            />
           )}
           {step === 2 && (
             <ContactStep value={form.contact} onChange={(patch) => update("contact", patch)} errors={errors} />
