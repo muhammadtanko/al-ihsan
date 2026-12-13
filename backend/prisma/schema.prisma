@@ -46,6 +46,7 @@ model Facility {
   // A facility has at most one login.
   account            User?
   claims             Claim[]
+  payments           Payment[]
   referredRequests   CodeRequest[]       @relation("ReferringFacility")
   receivingRequests  CodeRequest[]       @relation("ReceivingFacility")
   enrollees          Enrollee[]
@@ -80,6 +81,7 @@ model User {
   createdRequests  CodeRequest[] @relation("RequestCreator")
   reviewedRequests CodeRequest[] @relation("RequestReviewer")
   reviewedClaims   Claim[]       @relation("ClaimReviewer")
+  sharedDocuments  StaffDocumentRecipient[]
 
   @@map("users")
 }
@@ -133,6 +135,7 @@ model Enrollee {
   dateOfBirth      String?
   gender           String?
   maritalStatus    String?
+  nin              String? // National Identification Number (11 digits), optional; website sign-ups only
   kinName          String?
   kinRelationship  String?
   kinPhone         String?
@@ -188,6 +191,8 @@ model CodeRequest {
   kad            String
   phone          String
   dx             String
+  // Findings, tests or examinations done so far that support the request (free text, optional).
+  clinicalInvestigation String?
   proc           String // the requested investigations as one line, for lists and reports (see items)
   planId         String
   refFacilityId  String
@@ -256,6 +261,56 @@ model ActivityFile {
   @@map("activity_files")
 }
 
+// --------------------------------------------------------------------------
+// Staff documents: files shared with all staff, or with selected people
+// --------------------------------------------------------------------------
+
+model StaffDocument {
+  id           String   @id // DOC-1
+  title        String
+  description  String?
+  category     String // Policy | Form | Contract | Training | Report | Other
+  audience     String // everyone (all staff) | selected (only the recipients)
+  uploadedBy   String
+  uploadedById String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  files      StaffDocumentFile[]
+  recipients StaffDocumentRecipient[]
+
+  @@index([createdAt])
+  @@map("staff_documents")
+}
+
+model StaffDocumentFile {
+  id         String   @id // DOC-1-F1
+  documentId String
+  name       String // as uploaded
+  storedName String // file name in <uploads>/documents
+  mime       String
+  size       Int // bytes
+  createdAt  DateTime @default(now())
+
+  document StaffDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+  @@map("staff_document_files")
+}
+
+// Who a "selected" document is shared with.
+model StaffDocumentRecipient {
+  documentId String
+  userId     String
+
+  document StaffDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([documentId, userId])
+  @@index([userId])
+  @@map("staff_document_recipients")
+}
+
 // One investigation asked for on a code request. The medical officer approves or rejects each.
 model CodeRequestItem {
   id              String  @id // CR-1023-IT-1
@@ -263,13 +318,35 @@ model CodeRequestItem {
   position        Int
   investigationId String? // from the price list; null when typed by hand
   name            String
-  status          String  @default("Pending") // Pending | Approved | Rejected
+  status          String  @default("Pending") // Pending | Approved | Rejected | Reconsideration
   reason          String? // why it was rejected
+  // A rejected investigation can be sent back with extra clinical notes (status Reconsideration),
+  // as many times as the facility likes until a medical officer marks the rejection final.
+  round           Int     @default(0) // how many times it has been sent back
+  final           Boolean @default(false) // a rejection that can't be sent back again
 
-  request CodeRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  request CodeRequest       @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  notes   CodeRequestNote[]
 
   @@index([requestId])
   @@map("code_request_items")
+}
+
+// The clinical notes a facility adds when it asks for a rejected investigation to be
+// reconsidered, and what the medical officer decided — kept as the item's history.
+model CodeRequestNote {
+  id        Int      @id @default(autoincrement())
+  itemId    String
+  kind      String // Facility notes | Reconsideration decision
+  text      String
+  by        String
+  byId      String?
+  createdAt DateTime @default(now())
+
+  item CodeRequestItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId])
+  @@map("code_request_notes")
 }
 
 // --------------------------------------------------------------------------
@@ -312,16 +389,40 @@ model Claim {
   reviewedById String?
   reviewStartedAt DateTime?
   reviewedAt  DateTime?
+  // The payment that settled it (one payment can settle several claims of the same facility).
+  paymentId   String?
   createdAt   DateTime  @default(now())
 
   facility       Facility             @relation(fields: [facilityId], references: [id])
   reviewer       User?                @relation("ClaimReviewer", fields: [reviewedById], references: [id])
+  payment        Payment?             @relation(fields: [paymentId], references: [id])
   investigations ClaimInvestigation[]
   docs           ClaimDocument[]
 
   @@index([reviewedById])
+  @@index([paymentId])
 
   @@map("claims")
+}
+
+// One payment to a facility, settling one or more of its approved claims at once.
+model Payment {
+  id          String   @id // PAY-1
+  facilityId  String
+  amount      Int // the claims' total, in naira
+  claimCount  Int
+  reference   String? // the bank transfer reference or receipt number
+  note        String?
+  paidBy      String
+  paidById    String?
+  paidAt      DateTime @default(now())
+
+  facility Facility @relation(fields: [facilityId], references: [id])
+  claims   Claim[]
+
+  @@index([facilityId])
+  @@index([paidAt])
+  @@map("payments")
 }
 
 // One priced line on a claim. name/amount are a snapshot of the price list at

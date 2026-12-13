@@ -1,4 +1,5 @@
 import { prisma } from "../connections/prisma.conn";
+import type { AuthUser } from "../middlewares/auth.middleware";
 import { updateInvestigationSchema } from "../models/investigation.model";
 import { notFound } from "../utils/errors";
 import { ok } from "../utils/http";
@@ -6,9 +7,10 @@ import { investigationDto } from "../utils/mappers";
 
 // The system-wide KADCHMA tariff (baseline vs. approved price per service).
 class InvestigationController {
-  async list() {
+  async list(user: AuthUser) {
     const rows = await prisma.investigation.findMany({ orderBy: { sortOrder: "asc" } });
-    return ok(rows.map(investigationDto));
+    const withBaseline = user.screens.includes("investigation-prices");
+    return ok(rows.map((i) => investigationDto(i, withBaseline)));
   }
 
   async update(id: string, body: unknown) {

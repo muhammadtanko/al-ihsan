@@ -77,6 +77,18 @@ export function PersonalStep({
             <option value="Widowed">Widowed</option>
           </select>
         </FormField>
+        <FormField label="NIN (National Identification Number)" error={errors.nin} className="sm:col-span-2">
+          <input
+            className="input"
+            inputMode="numeric"
+            autoComplete="off"
+            maxLength={11}
+            value={value.nin}
+            onChange={(e) => onChange({ nin: e.target.value.replace(/\D/g, "") })}
+            placeholder="Optional — 11 digits"
+          />
+          <p className="text-xs text-gray-500 mt-1">Not required. If you have one, it helps us identify you.</p>
+        </FormField>
       </div>
     </div>
   );

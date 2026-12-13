@@ -51,7 +51,7 @@ export function ProofPicker({
         type="button"
         disabled={disabled || files.length >= MAX_PROOF_FILES}
         onClick={() => input.current?.click()}
-        className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#2E324D] border border-[#2E324D]/20 px-3 py-1.5 hover:bg-black/5 disabled:opacity-40 disabled:hover:bg-transparent"
+        className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#2E324D] border border-[#2E324D]/20 bg-[#2E324D]/[0.07] px-3 py-1.5 hover:bg-[#2E324D]/15 disabled:opacity-40 disabled:hover:bg-[#2E324D]/[0.07]"
       >
         <Paperclip size={14} /> {files.length === 0 ? "Attach files" : "Add more"}
       </button>
@@ -68,7 +68,7 @@ export function ProofPicker({
                 type="button"
                 disabled={disabled}
                 onClick={() => onChange(files.filter((x) => x !== f))}
-                className="p-1 text-gray-400 hover:text-[#EC3338] shrink-0"
+                className="p-1 text-gray-500 bg-gray-100 hover:bg-red-100 hover:text-[#EC3338] shrink-0"
                 aria-label={`Remove ${f.name}`}
               >
                 <X size={14} />

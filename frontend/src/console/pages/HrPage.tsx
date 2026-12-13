@@ -178,7 +178,7 @@ function RegisterUserDialog({ open, onClose }: { open: boolean; onClose: () => v
         </Field>
       </div>
       <DialogActions>
-        <button onClick={close} className="text-sm text-gray-500 px-3 py-2 hover:underline">
+        <button onClick={close} className="text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-2">
           Cancel
         </button>
         <Button variant="primary" onClick={submit} loading={register.isPending}>
@@ -263,7 +263,7 @@ function ChangePasswordForm({ user, onClose }: { user: ManagedUser; onClose: () 
         </label>
       </div>
       <DialogActions>
-        <button type="button" onClick={onClose} className="text-sm text-gray-500 px-3 py-2 hover:underline">
+        <button type="button" onClick={onClose} className="text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-2">
           Cancel
         </button>
         <Button type="submit" variant="primary" loading={change.isPending}>
@@ -312,7 +312,7 @@ function DisableUserDialog({ user, onClose }: { user: ManagedUser | null; onClos
             )}
           </p>
           <DialogActions>
-            <button onClick={onClose} className="text-sm text-gray-500 px-3 py-2 hover:underline">
+            <button onClick={onClose} className="text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-2">
               Cancel
             </button>
             <Button variant={disabling ? "danger" : "primary"} onClick={confirm} loading={setStatus.isPending}>
@@ -416,7 +416,7 @@ export default function HrPage() {
                           setResetting(s);
                         }}
                         onKeyDown={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#2E324D] hover:underline whitespace-nowrap"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#2E324D] bg-[#2E324D]/[0.07] hover:bg-[#2E324D]/15 px-2 py-1 whitespace-nowrap"
                         aria-label={`Change password for ${s.name}`}
                       >
                         <KeyRound size={13} /> Password
@@ -432,8 +432,8 @@ export default function HrPage() {
                           setTarget(s);
                         }}
                         onKeyDown={(e) => e.stopPropagation()}
-                        className={`text-xs font-semibold hover:underline whitespace-nowrap ${
-                          s.status === "Disabled" ? "text-[#5d7416]" : "text-[#EC3338]"
+                        className={`text-xs font-semibold px-2 py-1 whitespace-nowrap ${
+                          s.status === "Disabled" ? "text-[#5d7416] bg-[#A8D235]/20 hover:bg-[#A8D235]/35" : "text-[#EC3338] bg-red-50 hover:bg-red-100"
                         }`}
                       >
                         {s.status === "Disabled" ? "Re-enable" : "Disable"}

@@ -1,8 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../connections/prisma.conn";
 import { auditQuerySchema, type AuditQuery } from "../models/audit.model";
-import { toCsv } from "../utils/csv";
 import { ok } from "../utils/http";
+import { PDF_ROW_LIMIT } from "../utils/pdf";
 
 const EXPORT_LIMIT = 10_000;
 
@@ -69,13 +69,14 @@ class AuditController {
     });
   }
 
-  // The same filtered view as a CSV (newest first, capped at 10,000 rows).
-  async csv(rawQuery: unknown) {
+  // The same filtered view as rows for a CSV (newest first, up to 10,000) or a PDF (up to 5,000).
+  async table(rawQuery: unknown) {
     const q = auditQuerySchema.parse(rawQuery);
     const where = whereFor(q);
+    const limit = q.format === "pdf" ? PDF_ROW_LIMIT : EXPORT_LIMIT;
     const [total, rows] = await Promise.all([
       prisma.auditLog.count({ where }),
-      prisma.auditLog.findMany({ where, orderBy: [{ at: "desc" }, { id: "desc" }], take: EXPORT_LIMIT }),
+      prisma.auditLog.findMany({ where, orderBy: [{ at: "desc" }, { id: "desc" }], take: limit }),
     ]);
     const lines: (string | number | null)[][] = [
       ["When (UTC)", "Who", "Role", "Action", "Area", "Record", "Details", "IP address"],
@@ -84,7 +85,15 @@ class AuditController {
     if (total > rows.length) lines.push([], [`Showing the newest ${rows.length} of ${total} matching entries`]);
     const day = (d?: Date) => (d ? d.toISOString().slice(0, 10) : "");
     const range = q.from || q.to ? `-${day(q.from) || "start"}_to_${day(q.to) || "now"}` : "";
-    return { body: toCsv(lines), filename: `audit-log${range}.csv`, count: rows.length };
+    const window = q.from || q.to ? `${day(q.from) || "…"} to ${day(q.to) || "now"}` : "All time";
+    return {
+      lines,
+      base: `audit-log${range}`,
+      title: "Audit log",
+      subtitle: [window, q.actorId && `person ${q.actorId}`, q.entityType, q.action, q.entityId, q.q && `search "${q.q}"`].filter(Boolean).join("  ·  "),
+      columns: ["When (UTC)", "Who", "Role", "Action", "Record", "Details"],
+      count: rows.length,
+    };
   }
 }
 

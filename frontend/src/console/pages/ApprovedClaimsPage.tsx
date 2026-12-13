@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, Paperclip } from "lucide-react";
+import { ChevronLeft, ChevronRight, Paperclip } from "lucide-react";
 import { useConsoleData } from "../data/ConsoleDataContext";
 import { useConsoleAuth } from "../auth/ConsoleAuthContext";
 import { approvedClaimsQuery, useApprovedClaimsReport, type ApprovedClaimsFilters } from "../data/hooks";
@@ -7,9 +7,10 @@ import { periodLabel, periodRange, shiftPeriod, startOfPeriod, type PeriodMode }
 import { fmtDay, fmtN, statusTone } from "../data/utils";
 import { errorMessage, http } from "../../lib/http";
 import { useToast } from "../components/Toast";
-import { Button, ModuleHeader, Panel, Select, Table, Tag, Td, Th } from "../components/blueprint";
+import { ModuleHeader, Panel, Select, Table, Tag, Td, Th } from "../components/blueprint";
 import { ClaimDetailModal } from "../components/dialogs";
 import { FilterSelect, SearchFilter, useDebounced } from "../components/Filters";
+import { ExportMenu, type ExportFormat } from "../components/ExportMenu";
 
 const MODES: { value: PeriodMode; label: string }[] = [
   { value: "week", label: "Week" },
@@ -62,11 +63,11 @@ export default function ApprovedClaimsPage() {
   const currentStart = mode === "all" ? null : startOfPeriod(mode, new Date());
   const atCurrent = !currentStart || start.getTime() >= currentStart.getTime();
 
-  const exportCsv = async () => {
+  const exportReport = async (format: ExportFormat) => {
     setExporting(true);
     try {
-      await http.download(approvedClaimsQuery(filters, "csv"), "approved-claims.csv");
-      toast("Report exported — check your downloads.");
+      await http.download(approvedClaimsQuery(filters, format), `approved-claims.${format}`);
+      toast(`${format.toUpperCase()} exported — check your downloads.`);
     } catch (err) {
       toast(errorMessage(err));
     } finally {
@@ -87,9 +88,7 @@ export default function ApprovedClaimsPage() {
         title="Approved Claims"
         description="Every claim a medical officer has approved — paid or still awaiting payment — with the total amount approved. Filter by week, month or facility, and export the result."
         action={
-          <Button variant="primary" onClick={exportCsv} disabled={exporting || !data || rows.length === 0}>
-            <Download size={15} /> {exporting ? "Exporting…" : "Export CSV"}
-          </Button>
+<ExportMenu variant="primary" busy={exporting} disabled={!data || rows.length === 0} onExport={(f) => void exportReport(f)} />
         }
       />
 
@@ -105,7 +104,7 @@ export default function ApprovedClaimsPage() {
                   onClick={() => changeMode(m.value)}
                   aria-pressed={mode === m.value}
                   className={`px-3.5 py-1.5 text-sm font-semibold border-r border-[#2E324D]/20 last:border-r-0 ${
-                    mode === m.value ? "bg-[#2E324D] text-white" : "bg-white text-[#2E324D] hover:bg-black/5"
+                    mode === m.value ? "bg-[#2E324D] text-white" : "bg-[#2E324D]/[0.07] text-[#2E324D] hover:bg-[#2E324D]/15"
                   }`}
                 >
                   {m.label}
@@ -121,7 +120,7 @@ export default function ApprovedClaimsPage() {
                 <button
                   type="button"
                   onClick={() => setStart((s) => shiftPeriod(mode, s, -1))}
-                  className="p-2 border border-[#2E324D]/20 bg-white hover:bg-black/5"
+                  className="p-2 border border-[#2E324D]/20 bg-[#2E324D]/[0.07] hover:bg-[#2E324D]/15"
                   aria-label={`Previous ${mode}`}
                 >
                   <ChevronLeft size={16} />
@@ -133,7 +132,7 @@ export default function ApprovedClaimsPage() {
                   type="button"
                   onClick={() => setStart((s) => shiftPeriod(mode, s, 1))}
                   disabled={atCurrent}
-                  className="p-2 border border-[#2E324D]/20 bg-white hover:bg-black/5 disabled:opacity-40 disabled:hover:bg-white"
+                  className="p-2 border border-[#2E324D]/20 bg-[#2E324D]/[0.07] hover:bg-[#2E324D]/15 disabled:opacity-40 disabled:hover:bg-[#2E324D]/[0.07]"
                   aria-label={`Next ${mode}`}
                 >
                   <ChevronRight size={16} />
@@ -142,7 +141,7 @@ export default function ApprovedClaimsPage() {
                   type="button"
                   onClick={() => setStart(startOfPeriod(mode, new Date()))}
                   disabled={atCurrent}
-                  className="ml-1 text-sm font-semibold text-[#5d7416] hover:underline disabled:text-gray-300 disabled:no-underline"
+                  className="ml-1 text-sm font-semibold text-[#5d7416] font-semibold bg-[#A8D235]/20 hover:bg-[#A8D235]/35 px-2 py-0.5 disabled:text-gray-300 disabled:no-underline"
                 >
                   This {mode}
                 </button>
@@ -179,33 +178,6 @@ export default function ApprovedClaimsPage() {
             <StatCard label="Paid" value={fmtN(totals.paidAmount)} meta="already remitted to facilities" />
             <StatCard label="Awaiting payment" value={fmtN(totals.awaitingPaymentAmount)} meta="approved, not yet paid" />
           </div>
-
-          {!facilityId && totals.byFacility.length > 1 && (
-            <Panel className="p-4 mt-4">
-              <h3 className="text-base m-0 mb-2">By facility</h3>
-              <div className="grid gap-x-8 gap-y-2 md:grid-cols-2">
-                {totals.byFacility.map((f) => (
-                  <button
-                    key={f.facilityId}
-                    type="button"
-                    onClick={() => setFacilityId(f.facilityId)}
-                    className="text-left group"
-                    title={`Show only ${f.facilityName}`}
-                  >
-                    <div className="flex justify-between gap-3 text-xs mb-0.5">
-                      <span className="group-hover:underline">{f.facilityName}</span>
-                      <span className="font-semibold whitespace-nowrap">
-                        {fmtN(f.amount)} <span className="font-normal text-gray-500">· {f.count}</span>
-                      </span>
-                    </div>
-                    <div className="h-1.5 bg-black/5">
-                      <div className="h-full bg-[#A8D235]" style={{ width: `${(f.amount / totals.amount) * 100}%` }} />
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </Panel>
-          )}
 
           <Panel className="p-3 mt-4">
             {rows.length === 0 ? (
@@ -284,7 +256,7 @@ export default function ApprovedClaimsPage() {
         claimId={selected}
         onClose={() => setSelected(null)}
         canReview={false}
-        canPay={user?.role === "administrator"}
+        canPay={user?.role === "administrator" || user?.role === "finance-officer"}
       />
     </div>
   );

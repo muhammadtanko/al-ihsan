@@ -14,6 +14,7 @@ export const AREA_LABEL: Record<string, string> = {
   claim: "Claims",
   enrollment: "Enrollment",
   report: "Reports",
+  document: "Documents",
   activity: "Activities",
   audit: "Audit log",
 };
@@ -55,6 +56,10 @@ const ACTION_LABEL: Record<string, string> = {
   "activity.file_remove": "Activity file removed",
   "activity.remove": "Activity deleted",
   "activity.report_download": "Report downloaded",
+  "document.upload": "Document uploaded",
+  "document.update": "Document changed",
+  "document.delete": "Document deleted",
+  "document.download": "Document downloaded",
   "audit.export": "Audit log exported",
 };
 

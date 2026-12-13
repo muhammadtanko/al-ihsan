@@ -8,8 +8,8 @@ export default () => {
   const api = Router();
   api.use(authenticate);
 
-  // Facilities read the price list when building a claim.
-  api.get("/", handle(() => investigationController.list()));
+  // Facilities read the price list when building a claim (without the internal baseline price).
+  api.get("/", handle((req) => investigationController.list(req.user!)));
   api.put(
     "/:id",
     requireScreen("investigation-prices"),
@@ -19,7 +19,7 @@ export default () => {
         action: "investigation.update",
         entityType: "investigation",
         entityId: i.id,
-        summary: `Updated price list entry "${i.service}" — approved price ${naira(i.approved)}, baseline ${naira(i.baseline)}`,
+        summary: `Updated price list entry "${i.service}" — approved price ${naira(i.approved)}, baseline ${naira(i.baseline ?? 0)}`,
         metadata: { changed: Object.keys((req.body as object) ?? {}), approved: i.approved, baseline: i.baseline },
       }),
     ),

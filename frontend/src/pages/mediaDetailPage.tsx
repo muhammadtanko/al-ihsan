@@ -67,7 +67,7 @@ const MediaDetailPage = () => {
                 <div className="max-w-4xl mx-auto">
                     <button
                         onClick={() => navigate("/media")}
-                        className="flex items-center gap-2 text-[#A8D235] hover:text-[#8fb92d] transition-colors mb-4"
+                        className="flex items-center gap-2 text-[#A8D235] bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-lg transition-colors mb-4"
                     >
                         <ArrowLeft size={20} />
                         Back to Articles

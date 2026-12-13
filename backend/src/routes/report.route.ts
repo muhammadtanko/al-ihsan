@@ -3,6 +3,7 @@ import reportController from "../controllers/report.controller";
 import { authenticate, requireScreen } from "../middlewares/auth.middleware";
 import { recordAudit } from "../utils/audit";
 import { handle } from "../utils/http";
+import { buildTable, formatOf, sendBuilt } from "../utils/table-file";
 
 export default () => {
   const api = Router();
@@ -10,17 +11,17 @@ export default () => {
 
   api.get("/approved-claims", requireScreen("approved-claims"), async (req, res, next) => {
     try {
-      if (req.query.format === "csv") {
-        const { body, filename } = await reportController.approvedClaimsCsv(req.query);
+      if (req.query.format === "csv" || req.query.format === "pdf") {
+        const table = await reportController.approvedClaimsTable(req.query);
+        const format = formatOf(req.query.format);
+        const built = await buildTable({ ...table, format, by: req.user!.name });
         await recordAudit(req, {
           action: "report.export",
           entityType: "report",
-          summary: `Exported the approved-claims report (${filename})`,
-          metadata: { filters: { ...req.query, format: undefined } },
+          summary: `Exported the approved-claims report as ${format.toUpperCase()} (${table.base}.${format})`,
+          metadata: { format, filters: { ...req.query, format: undefined } },
         });
-        res.setHeader("Content-Type", "text/csv; charset=utf-8");
-        res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-        res.send(body);
+        sendBuilt(res, built);
         return;
       }
       await handle(() => reportController.approvedClaimsReport(req.query))(req, res, next);
@@ -31,17 +32,17 @@ export default () => {
 
   api.get("/transactions", requireScreen("transactions"), async (req, res, next) => {
     try {
-      if (req.query.format === "csv") {
-        const { body, filename } = await reportController.transactionsCsv(req.query);
+      if (req.query.format === "csv" || req.query.format === "pdf") {
+        const table = await reportController.transactionsTable(req.query);
+        const format = formatOf(req.query.format);
+        const built = await buildTable({ ...table, format, by: req.user!.name });
         await recordAudit(req, {
           action: "report.export",
           entityType: "report",
-          summary: `Exported the transactions report (${filename})`,
-          metadata: { filters: { ...req.query, format: undefined } },
+          summary: `Exported the transactions report as ${format.toUpperCase()} (${table.base}.${format})`,
+          metadata: { format, filters: { ...req.query, format: undefined } },
         });
-        res.setHeader("Content-Type", "text/csv; charset=utf-8");
-        res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-        res.send(body);
+        sendBuilt(res, built);
         return;
       }
       await handle(() => reportController.transactionsReport(req.query))(req, res, next);
@@ -52,17 +53,17 @@ export default () => {
 
   api.get("/facility-summary", requireScreen("reports"), async (req, res, next) => {
     try {
-      if (req.query.format === "csv") {
-        const { body, filename } = await reportController.facilitySummaryCsv(req.query);
+      if (req.query.format === "csv" || req.query.format === "pdf") {
+        const table = await reportController.facilitySummaryTable(req.query);
+        const format = formatOf(req.query.format);
+        const built = await buildTable({ ...table, format, by: req.user!.name });
         await recordAudit(req, {
           action: "report.export",
           entityType: "report",
-          summary: `Exported the facility monthly summary (${filename})`,
-          metadata: { filters: { ...req.query, format: undefined } },
+          summary: `Exported the facility monthly summary as ${format.toUpperCase()} (${table.base}.${format})`,
+          metadata: { format, filters: { ...req.query, format: undefined } },
         });
-        res.setHeader("Content-Type", "text/csv; charset=utf-8");
-        res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-        res.send(body);
+        sendBuilt(res, built);
         return;
       }
       await handle(() => reportController.facilitySummaryReport(req.query))(req, res, next);

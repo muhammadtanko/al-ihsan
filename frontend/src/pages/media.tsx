@@ -152,7 +152,7 @@ const MediaPage = () => {
                         >
                             <div className="bg-white rounded-xl shadow-xl w-full max-w-lg p-6 relative">
                                 <button
-                                    className="absolute top-3 right-4 text-gray-500 hover:text-[#EC3338] text-2xl"
+                                    className="absolute top-3 right-4 text-gray-600 bg-gray-100 hover:bg-red-100 hover:text-[#EC3338] text-2xl leading-none w-9 h-9 rounded-full"
                                     onClick={() => setShowModal(false)}
                                 >
                                     &times;

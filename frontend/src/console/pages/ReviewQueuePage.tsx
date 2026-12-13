@@ -10,6 +10,7 @@ import { RequestItems } from "../components/RequestItems";
 import { ExportButton } from "../components/ExportButton";
 import { FilterSelect, matches, PeriodFilter, SearchFilter, usePeriod } from "../components/Filters";
 import { SupportingDocuments } from "../components/dialogs";
+import { ReconsiderationDecision, type Verdicts } from "../components/ReconsiderationDecision";
 
 type QueueEntry = RequestView | ClaimView;
 
@@ -25,6 +26,7 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
     approve,
     reject,
     markSent,
+    decideReconsideration,
     updateClaimInvestigationAmount,
     removeClaimInvestigation,
   } = useConsoleData();
@@ -38,12 +40,14 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
   const [rej, setRej] = useState("");
   const [busy, setBusy] = useState<"start" | "approve" | "reject" | null>(null);
   const [choices, setChoices] = useState<Choices>({});
+  const [verdicts, setVerdicts] = useState<Verdicts>({});
 
   // Each item opens fresh: no leftover rejection text from the last one.
   useEffect(() => {
     setRejOpen(false);
     setRej("");
     setChoices({});
+    setVerdicts({});
   }, [id]);
 
   const doStart = async () => {
@@ -108,6 +112,20 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
           ? "Reject request"
           : `Approve ${tally.approved}, reject ${tally.rejected} — generate code`;
 
+  // Investigations a facility sent back: decided one by one, on the same request.
+  const waitingItems = sel?.isReq ? sel.items.filter((i) => i.status === "Reconsideration") : [];
+  const decidedNow = waitingItems.filter((i) => verdicts[i.id]?.decision);
+  const submitReconsideration = async () => {
+    if (!sel || decidedNow.length === 0) return;
+    setBusy("approve");
+    const res = await decideReconsideration(
+      sel.id,
+      decidedNow.map((i) => ({ id: i.id, decision: verdicts[i.id].decision!, final: verdicts[i.id].decision === "reject" ? verdicts[i.id].final : undefined, comment: verdicts[i.id].comment.trim() || undefined })),
+    );
+    setBusy(null);
+    if (res) toast(`Decided ${decidedNow.length} ${decidedNow.length === 1 ? "investigation" : "investigations"}${res.code ? ` — code ${res.code}` : ""}. The facility needs the updated response.`);
+  };
+
   const doCopy = async () => {
     if (!sel || !sel.isReq || !sel.response) return;
     try {
@@ -149,6 +167,14 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
                 <div>
                   <FieldLabel>Diagnosis</FieldLabel>
                   <div>{sel.dx}</div>
+                </div>
+                <div className="sm:col-span-2">
+                  <FieldLabel>Clinical investigation</FieldLabel>
+                  {sel.clinicalInvestigation ? (
+                    <div className="text-sm whitespace-pre-line">{sel.clinicalInvestigation}</div>
+                  ) : (
+                    <div className="text-sm text-gray-400">None given</div>
+                  )}
                 </div>
                 <div>
                   <FieldLabel>Referring → Receiving</FieldLabel>
@@ -204,7 +230,7 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
                         if (await removeClaimInvestigation(sel.id, item.id)) toast(`${item.name} cancelled from ${sel.id}.`);
                       }}
                       disabled={!(sel.canStart || sel.canDecide) || sel.investigations!.length <= 1}
-                      className="p-1 text-gray-400 hover:text-[#EC3338] disabled:opacity-30 disabled:hover:text-gray-400"
+                      className="p-1 text-gray-500 bg-gray-100 hover:bg-red-100 hover:text-[#EC3338] disabled:opacity-30 disabled:hover:text-gray-400"
                       aria-label={`Cancel ${item.name}`}
                       title={sel.investigations!.length <= 1 ? "A claim needs at least one investigation" : "Cancel this investigation"}
                     >
@@ -222,6 +248,8 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
 
           {sel.isClaim && <SupportingDocuments claimId={sel.id} docs={sel.docs} />}
 
+          {sel.isReq && waitingItems.length > 0 && <ReconsiderationDecision items={waitingItems} verdicts={verdicts} onChange={setVerdicts} />}
+
           {sel.isReq &&
             (deciding ? (
               <RequestDecision items={sel.items} choices={choices} onChange={setChoices} />
@@ -230,7 +258,7 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
                 <FieldLabel>
                   Investigations / procedures{sel.partial ? ` — ${sel.partial}` : ""}
                 </FieldLabel>
-                <RequestItems items={sel.items} />
+                <RequestItems items={sel.items} skipHistory={waitingItems.map((i) => i.id)} />
               </div>
             ))}
 
@@ -247,7 +275,7 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
                 <button
                   onClick={() => setRejOpen(false)}
                   disabled={busy === "reject"}
-                  className="text-sm text-gray-500 px-3 py-1.5 hover:underline disabled:opacity-50"
+                  className="text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-1.5 disabled:opacity-50"
                 >
                   Cancel
                 </button>
@@ -278,7 +306,7 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
                   <Tag tone={statusTone(sel.sent)}>{sel.sent}</Tag>
                   <button
                     onClick={doCopy}
-                    className="inline-flex items-center gap-1 text-xs font-semibold border border-[#2E324D]/20 px-2 py-1 hover:bg-black/5"
+                    className="inline-flex items-center gap-1 text-xs font-semibold border border-[#2E324D]/20 bg-[#2E324D]/[0.07] px-2 py-1 hover:bg-[#2E324D]/15"
                   >
                     <Copy size={12} /> Copy
                   </button>
@@ -322,12 +350,17 @@ function ReviewModal({ id, onClose }: { id: string | null; onClose: () => void }
           </div>
 
           <div className="flex justify-end items-center gap-2 mt-4 pt-3 border-t border-black/10 flex-wrap">
-            <button onClick={onClose} className="text-sm text-gray-500 px-3 py-2 hover:underline mr-auto">
+            <button onClick={onClose} className="text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-2 mr-auto">
               Close
             </button>
             {sel.canStart && (
               <Button variant="info" onClick={doStart} loading={busy === "start"}>
                 {busy === "start" ? "Starting…" : "Start review"}
+              </Button>
+            )}
+            {sel.isReq && waitingItems.length > 0 && (
+              <Button variant="primary" onClick={submitReconsideration} loading={busy === "approve"} disabled={decidedNow.length === 0}>
+                {decidedNow.length === 0 ? "Decide at least one" : `Record ${decidedNow.length} ${decidedNow.length === 1 ? "decision" : "decisions"}`}
               </Button>
             )}
             {deciding && tally && (
@@ -376,8 +409,8 @@ export default function ReviewQueuePage() {
   const waiting = useMemo(
     () => ({
       requests: requests
-        .filter((r) => r.status === "Pending" || r.status === "Under Review")
-        .map((r) => requestView(r.id)!),
+        .map((r) => requestView(r.id)!)
+        .filter((r) => r.status === "Pending" || r.status === "Under Review" || r.reconsidering),
       claims: claims
         .filter((c) => c.status === "Submitted" || c.status === "Under Review")
         .map((c) => claimView(c.id)!),
@@ -394,10 +427,10 @@ export default function ReviewQueuePage() {
       (q) =>
         period.includes(q.createdIso) &&
         (!facilityId || (q.isReq ? q.refId === facilityId || q.recvId === facilityId : q.facId === facilityId)) &&
-        matches(search, [q.id, q.name, q.kad, q.dx, q.isReq ? q.proc : q.facName]),
+        matches(search, [q.id, q.name, q.kad, q.dx, q.isReq ? q.proc : q.facName, q.isReq ? q.clinicalInvestigation : null]),
     );
   const filtered = { requests: narrow(waiting.requests), claims: narrow(waiting.claims) };
-  const queueItems: QueueEntry[] = filtered[kind].filter((q) => !status || q.status === status);
+  const queueItems: QueueEntry[] = filtered[kind].filter((q) => !status || (q.isReq ? q.queueStatus : q.status) === status);
   const shownFilters = [
     "review queue",
     period.mode !== "all" && period.label,
@@ -446,7 +479,7 @@ export default function ReviewQueuePage() {
                     setStatus(""); // the two queues have different statuses
                   }}
                   className={`px-3.5 py-1.5 text-sm font-semibold border-r border-[#2E324D]/20 last:border-r-0 ${
-                    on ? "bg-[#2E324D] text-white" : "bg-white text-[#2E324D] hover:bg-black/5"
+                    on ? "bg-[#2E324D] text-white" : "bg-[#2E324D]/[0.07] text-[#2E324D] hover:bg-[#2E324D]/15"
                   }`}
                 >
                   {t.label} <span className="opacity-70 font-normal">{filtered[t.value].length}</span>
@@ -463,7 +496,7 @@ export default function ReviewQueuePage() {
         <div className="flex flex-wrap items-end gap-3 mb-3">
           <PeriodFilter period={period} label="Submitted in" />
           <FilterSelect label="Facility" all="All facilities" value={facilityId} onChange={setFacilityId} options={facilities.map((f) => ({ value: f.id, label: f.name }))} className="w-56" />
-          <FilterSelect label="Status" all="Any waiting" value={status} onChange={setStatus} options={[kind === "requests" ? "Pending" : "Submitted", "Under Review"]} className="w-36" />
+          <FilterSelect label="Status" all="Any waiting" value={status} onChange={setStatus} options={kind === "requests" ? ["Pending", "Under Review", "Reconsideration"] : ["Submitted", "Under Review"]} className="w-36" />
           <SearchFilter value={search} onChange={setSearch} placeholder="Ref, name, number, service" />
         </div>
 
@@ -528,7 +561,12 @@ export default function ReviewQueuePage() {
                   )}
                   <Td className="text-xs text-gray-500 whitespace-nowrap">{q.isReq ? q.createdAt : q.date}</Td>
                   <Td>
-                    <Tag tone={q.tone}>{q.status}</Tag>
+                    <Tag tone={q.isReq && q.reconsidering ? statusTone("Reconsideration") : q.tone}>{q.isReq ? q.queueStatus : q.status}</Tag>
+                    {q.isReq && q.reconsidering && (
+                      <div className="text-[11px] text-orange-700 mt-0.5 whitespace-nowrap">
+                        {q.items.filter((i) => i.status === "Reconsideration").length} sent back
+                      </div>
+                    )}
                     {q.isReq && q.items.length > 1 && (
                       <div className="text-[11px] text-gray-500 mt-0.5 whitespace-nowrap">{q.items.length} investigations</div>
                     )}

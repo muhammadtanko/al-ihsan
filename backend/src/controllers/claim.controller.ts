@@ -60,7 +60,7 @@ class ClaimController {
         linked = `${request.id} / ${request.code}`;
         // What the medical officer turned down on this code can't be claimed against it.
         const refused = request.items.find(
-          (item) => item.status === "Rejected" && input.investigations.some((r) => r.investigationId === item.investigationId),
+          (item) => (item.status === "Rejected" || item.status === "Reconsideration") && input.investigations.some((r) => r.investigationId === item.investigationId),
         );
         if (refused) throw badRequest(`${refused.name} was not approved on code ${request.code}`);
       }
@@ -233,9 +233,14 @@ class ClaimController {
           status: "Confirmed",
         },
       });
+      // Even a single claim is a payment, so the payment history is complete.
+      const paymentId = `PAY-${await nextSeq("PAY", tx)}`;
+      await tx.payment.create({
+        data: { id: paymentId, facilityId: claim.facilityId, amount: claim.amount, claimCount: 1, paidBy: user.name, paidById: user.id },
+      });
       return tx.claim.update({
         where: { id },
-        data: { status: "Paid", docs: { create: await this.proofRows(files, user) } },
+        data: { status: "Paid", paymentId, docs: { create: await this.proofRows(files, user) } },
         include,
       });
     });

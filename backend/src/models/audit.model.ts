@@ -12,7 +12,7 @@ export const auditQuerySchema = z
     q: z.string().trim().min(1).optional(),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(200).default(50),
-    format: z.enum(["json", "csv"]).default("json"),
+    format: z.enum(["json", "csv", "pdf"]).default("json"),
   })
   .refine((v) => !v.from || !v.to || v.from < v.to, { message: "`from` must be before `to`", path: ["from"] });
 

@@ -28,7 +28,7 @@ import { distinct, FilterSelect, matches, PeriodFilter, SearchFilter, usePeriod 
 import { minLength, phoneProblem, required, useFormValidation } from "../components/useFormValidation";
 import type { NewRequestForm } from "../types";
 
-const EMPTY_FORM: NewRequestForm = { wa: "", name: "", kad: "", phone: "", dx: "", items: [], planId: "P1", refId: "F3", recvId: "F1" };
+const EMPTY_FORM: NewRequestForm = { wa: "", name: "", kad: "", phone: "", dx: "", clinicalInvestigation: "", items: [], planId: "P1", refId: "F3", recvId: "F1" };
 
 const OTHER = "__other__";
 
@@ -219,6 +219,18 @@ function NewRequestDialog({ open, onClose }: { open: boolean; onClose: () => voi
             />
           )}
         </Field>
+        <Field
+          label="Clinical investigation"
+          className="col-span-2"
+          hint="Findings, tests or examinations done so far that support this request, e.g. “Temp 39.2°C, malaria test negative”."
+        >
+          <Textarea
+            value={form.clinicalInvestigation}
+            onChange={set("clinicalInvestigation")}
+            maxLength={2000}
+            placeholder="Optional"
+          />
+        </Field>
         <div className="col-span-2">
           <Field
             label="Investigations / procedures"
@@ -282,7 +294,7 @@ function NewRequestDialog({ open, onClose }: { open: boolean; onClose: () => voi
                   <button
                     type="button"
                     onClick={() => setForm((f) => ({ ...f, items: f.items.filter((x) => x !== item) }))}
-                    className="p-1 text-gray-400 hover:text-[#EC3338] shrink-0"
+                    className="p-1 text-gray-500 bg-gray-100 hover:bg-red-100 hover:text-[#EC3338] shrink-0"
                     aria-label={`Remove ${item.name}`}
                     title="Remove"
                   >
@@ -326,7 +338,7 @@ function NewRequestDialog({ open, onClose }: { open: boolean; onClose: () => voi
         officer&apos;s queue as <strong>Pending</strong>.
       </p>
       <DialogActions>
-        <button onClick={onClose} disabled={saving} className="text-sm text-gray-500 px-3 py-2 hover:underline disabled:opacity-50">
+        <button onClick={onClose} disabled={saving} className="text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-2 disabled:opacity-50">
           Cancel
         </button>
         <Button variant="primary" onClick={handleSubmit} loading={saving}>
@@ -363,7 +375,7 @@ export default function CodeRequestsPage() {
       (!facilityId || (side !== "recv" && r.refId === facilityId) || (side !== "ref" && r.recvId === facilityId)) &&
       (!planId || r.planId === planId) &&
       (!reviewer || r.reviewedBy === reviewer) &&
-      matches(search, [r.id, r.name, r.kad, r.code, r.proc, r.dx]),
+      matches(search, [r.id, r.name, r.kad, r.code, r.proc, r.dx, r.clinicalInvestigation]),
   );
   const rows = inView.filter((r) => !status || r.status === status);
   const of = (s: string) => inView.filter((r) => r.status === s).length;
@@ -455,6 +467,11 @@ export default function CodeRequestsPage() {
                 <Td>
                   <Tag tone={r.tone}>{r.status}</Tag>
                   {r.partial && <div className="text-[11px] text-amber-700 mt-0.5 whitespace-nowrap">{r.partial}</div>}
+                  {r.reconsidering && (
+                    <div className="mt-0.5">
+                      <Tag tone="orange">Reconsideration</Tag>
+                    </div>
+                  )}
                 </Td>
                 <Td mono>{r.codeShow}</Td>
                 <Td className="text-xs text-gray-500">{r.createdAt}</Td>

@@ -220,7 +220,7 @@ export default function DashboardPage() {
       <Panel className="p-4">
         <div className="flex justify-between items-baseline mb-1">
           <h3 className="text-base m-0">Recent pre authorisation code requests</h3>
-          <button onClick={() => navigate("/console/requests")} className="text-sm text-[#5d7416] hover:underline">
+          <button onClick={() => navigate("/console/requests")} className="text-sm text-[#5d7416] font-semibold bg-[#A8D235]/20 hover:bg-[#A8D235]/35 px-2 py-0.5">
             Open module 02
           </button>
         </div>

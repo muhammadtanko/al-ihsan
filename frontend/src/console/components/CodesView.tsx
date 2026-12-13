@@ -72,7 +72,7 @@ export function CodesList({
   const canExport = (["requests", "queue", "dashboard", "facility-portal"] as const).some((s) => screens.includes(s));
 
   const inView = group.items.filter(
-    (r) => period.includes(r.reviewedAt) && matches(search, [r.id, r.name, r.kad, r.code, r.proc, r.dx, r.refName, r.recvName]),
+    (r) => period.includes(r.reviewedAt) && matches(search, [r.id, r.name, r.kad, r.code, r.proc, r.dx, r.clinicalInvestigation, r.refName, r.recvName]),
   );
   const rows = inView.filter((r) => show === "all" || r.status === show);
   const narrowed = period.mode !== "all" || !!search.trim();
@@ -107,7 +107,7 @@ export function CodesList({
             aria-pressed={show === t.value}
             onClick={() => setShow(t.value)}
             className={`px-3 py-1 text-xs font-semibold border-r border-[#2E324D]/20 last:border-r-0 ${
-              show === t.value ? "bg-[#2E324D] text-white" : "bg-white text-[#2E324D] hover:bg-black/5"
+              show === t.value ? "bg-[#2E324D] text-white" : "bg-[#2E324D]/[0.07] text-[#2E324D] hover:bg-[#2E324D]/15"
             }`}
           >
             {t.label} <span className="opacity-70 font-normal">{t.n}</span>
@@ -145,6 +145,11 @@ export function CodesList({
                     </div>
                   ))}
                   <div className="text-[11px] text-gray-500">{r.dx}</div>
+                  {r.clinicalInvestigation && (
+                    <div className="text-[11px] text-gray-400 italic line-clamp-2" title={r.clinicalInvestigation}>
+                      {r.clinicalInvestigation}
+                    </div>
+                  )}
                 </Td>
                 <Td className="text-xs">
                   {r.refName} → <strong>{r.recvName}</strong>

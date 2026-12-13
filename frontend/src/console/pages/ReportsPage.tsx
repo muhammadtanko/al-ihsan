@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Download } from "lucide-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { errorMessage, http } from "../../lib/http";
 import { useConsoleAuth } from "../auth/ConsoleAuthContext";
@@ -8,8 +7,9 @@ import { useToast } from "../components/Toast";
 import { fmtN } from "../data/utils";
 import { ExportButton, type ExportDataset } from "../components/ExportButton";
 import { FilterSelect } from "../components/Filters";
-import { Button, Input, ModuleHeader, Panel, Table, Td, Th } from "../components/blueprint";
+import { Input, ModuleHeader, Panel, Table, Td, Th } from "../components/blueprint";
 import type { ScreenId } from "../types";
+import { ExportMenu, type ExportFormat } from "../components/ExportMenu";
 
 interface Figures {
   codesRequested: number;
@@ -38,8 +38,12 @@ const DOWNLOADS: { dataset: ExportDataset; label: string; screens: ScreenId[] }[
   { dataset: "facilities", label: "Facilities", screens: ["facilities"] },
   { dataset: "users", label: "Users / staff", screens: ["hr"] },
   { dataset: "reviewers", label: "Medical officer performance", screens: ["dashboard"] },
+  { dataset: "payments-due", label: "Payments due, by facility", screens: ["payments"] },
+  { dataset: "payment-claims", label: "Claims awaiting payment (detail)", screens: ["payments"] },
+  { dataset: "payments-made", label: "Payments made", screens: ["payments"] },
   { dataset: "activities", label: "Activities", screens: ["activities"] },
-  { dataset: "investigations", label: "Investigation price list", screens: ["investigation-prices"] },
+  { dataset: "documents", label: "Documents (the ones you can see)", screens: ["documents"] },
+  { dataset: "investigations", label: "Investigation price list", screens: ["investigation-prices", "price-list"] },
   { dataset: "deliveries", label: "Message delivery log", screens: ["notifications"] },
 ];
 
@@ -75,11 +79,11 @@ export default function ReportsPage() {
   const rows = backwards ? [] : (data?.rows ?? []);
   const totals = data?.totals;
 
-  const exportSummary = async () => {
+  const exportSummary = async (format: ExportFormat) => {
     setExporting(true);
     try {
-      await http.download(`${path}&format=csv`, "facility-monthly-summary.csv");
-      toast("Report exported — check your downloads.");
+      await http.download(`${path}&format=${format}`, `facility-monthly-summary.${format}`);
+      toast(`${format.toUpperCase()} exported — check your downloads.`);
     } catch (err) {
       toast(errorMessage(err));
     } finally {
@@ -111,9 +115,7 @@ export default function ReportsPage() {
         title="Reports"
         description="Codes and claims for each facility, month by month — and a download of every dataset you have access to."
         action={
-          <Button variant="primary" onClick={exportSummary} disabled={exporting || rows.length === 0}>
-            <Download size={15} /> {exporting ? "Exporting…" : "Export summary"}
-          </Button>
+<ExportMenu label="Export summary" variant="primary" busy={exporting} disabled={rows.length === 0} onExport={(f) => void exportSummary(f)} />
         }
       />
 

@@ -43,7 +43,7 @@ export default function ClaimsPage() {
   const period = usePeriod();
 
   const canReview = user?.role === "administrator" || user?.role === "medical-officer";
-  const canPay = user?.role === "administrator";
+  const canPay = user?.role === "administrator" || user?.role === "finance-officer";
 
   const all = useMemo(() => claims.map((c) => claimView(c.id)!), [claims, claimView]);
 
@@ -102,7 +102,7 @@ export default function ClaimsPage() {
                   aria-pressed={on}
                   onClick={() => setFilter(f.value)}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold border-r border-[#2E324D]/20 last:border-r-0 ${
-                    on ? "bg-[#2E324D] text-white" : "bg-white text-[#2E324D] hover:bg-black/5"
+                    on ? "bg-[#2E324D] text-white" : "bg-[#2E324D]/[0.07] text-[#2E324D] hover:bg-[#2E324D]/15"
                   }`}
                 >
                   {dot && <span className={`inline-block w-2 h-2 rounded-full ${dot}`} />}

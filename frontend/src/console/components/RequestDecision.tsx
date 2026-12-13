@@ -38,10 +38,10 @@ export function RequestDecision({
         </span>
         {items.length > 1 && (
           <span className="flex gap-3 text-xs font-semibold">
-            <button type="button" onClick={() => setAll(true)} className="text-[#5d7416] hover:underline">
+            <button type="button" onClick={() => setAll(true)} className="text-[#5d7416] font-semibold bg-[#A8D235]/20 hover:bg-[#A8D235]/35 px-2 py-0.5">
               Approve all
             </button>
-            <button type="button" onClick={() => setAll(false)} className="text-[#EC3338] hover:underline">
+            <button type="button" onClick={() => setAll(false)} className="text-[#EC3338] font-semibold bg-red-50 hover:bg-red-100 px-2 py-0.5">
               Reject all
             </button>
           </span>
@@ -68,7 +68,7 @@ export function RequestDecision({
                     aria-pressed={choice?.approved === true}
                     onClick={() => set(item.id, { approved: true })}
                     className={`px-3 py-1.5 text-xs font-semibold border-r border-[#2E324D]/20 ${
-                      choice?.approved === true ? "bg-[#A8D235] text-[#2E324D]" : "bg-white text-[#2E324D] hover:bg-[#A8D235]/20"
+                      choice?.approved === true ? "bg-[#A8D235] text-[#2E324D]" : "bg-[#A8D235]/10 text-[#2E324D] hover:bg-[#A8D235]/30"
                     }`}
                   >
                     Approve

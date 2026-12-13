@@ -100,7 +100,7 @@ export function KpiPanel({ kpis }: { kpis: ReviewerKpis }) {
             aria-pressed={view === v}
             onClick={() => setView(v)}
             className={`px-3.5 py-1.5 text-sm font-semibold border-r border-[#2E324D]/20 last:border-r-0 ${
-              view === v ? "bg-[#2E324D] text-white" : "bg-white text-[#2E324D] hover:bg-black/5"
+              view === v ? "bg-[#2E324D] text-white" : "bg-[#2E324D]/[0.07] text-[#2E324D] hover:bg-[#2E324D]/15"
             }`}
           >
             {v === "codes" ? "Pre authorisation code requests" : "Claims"} <span className="opacity-70 font-normal">{kpis[v].decided}</span>

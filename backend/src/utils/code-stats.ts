@@ -44,6 +44,7 @@ export const codeSummaryDto = (r: CodeRow) => ({
   name: r.name,
   kad: r.kad,
   dx: r.dx,
+  clinicalInvestigation: r.clinicalInvestigation,
   proc: r.proc,
   items: r.items.map(requestItemDto),
   status: r.status as "Approved" | "Rejected",

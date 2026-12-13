@@ -32,7 +32,7 @@ Authorization: Bearer <token>
 
 **The `audit` page is administrators-only:** it can't be granted to anyone else (`PUT /access/:userId` answers `400` if you try), and administrators always keep it.
 
-Pages: `dashboard` `requests` `queue` `claims` `enrollees` `facilities` `transactions` `hr` `notifications` `facility-portal` `investigation-prices` `access` `approved-claims` `audit`.
+Pages: `dashboard` `requests` `queue` `claims` `enrollees` `facilities` `transactions` `hr` `notifications` `facility-portal` `investigation-prices` `price-list` `payments` `documents` `access` `approved-claims` `audit` `activities` `reports`.
 
 **IDs.** Human-readable strings: users `ST-01` / `FA-01`, facilities `F1`, code requests `CR-1001`, claims `CL-3001`, authorisation codes `000001`, investigations `INV-3-2`, plans `P1`, website enrollments `AIH-2026-482913`.
 
@@ -93,7 +93,8 @@ Body (all fields required unless noted):
 {
   "personal": { "firstName": "", "lastName": "", "middleName": "" /* optional */,
                 "dateOfBirth": "1990-01-31", "gender": "Male|Female",
-                "maritalStatus": "Single|Married|Divorced|Widowed" },
+                "maritalStatus": "Single|Married|Divorced|Widowed",
+                "nin": "12345678901" /* optional: the 11-digit National Identification Number; 400 if given and not 11 digits */ },
   "contact":  { "email": "valid@email", "phone": "", "address": "", "lga": "" },
   "nextOfKin": { "fullName": "", "relationship": "Spouse|Parent|Sibling|Child|Other", "phone": "" },
   "planId": "individual|family",
@@ -143,7 +144,7 @@ The approved and rejected authorisation codes tied to one person, for their info
 `404` for an unknown user.
 
 **`CodeStats`**: `{ total, pending, underReview, approved, rejected, decided, approvalRate, rejectionRate }`. The rates are whole percentages of the **decided** requests (`approvalRate + rejectionRate = 100`) and are `null` until something has been decided.
-**`CodeSummary`** (approved and rejected requests only, newest decision first, up to 200): `{ id, name, kad, dx, proc, items, status: "Approved"|"Rejected", code, reason, refId, refName, recvId, recvName, createdBy, createdById, createdAt, reviewedBy, reviewedById, reviewedAt }`.
+**`CodeSummary`** (approved and rejected requests only, newest decision first, up to 200): `{ id, name, kad, dx, clinicalInvestigation, proc, items, status: "Approved"|"Rejected", code, reason, refId, refName, recvId, recvName, createdBy, createdById, createdAt, reviewedBy, reviewedById, reviewedAt }`.
 
 ### `PATCH /user/:id/password` — **page:** `hr` · **role:** administrator
 Body: `{ "password": "6–72 characters" }`. Sets a new password for any account. Tokens that person already holds stop working (`401`). → the user, plus `token`: a fresh token when administrators change their own password, otherwise `null`. Audit-logged (`user.password_change`); the password is never recorded.
@@ -189,7 +190,7 @@ Body: `{ name (required), code?, tier? = "Primary", lga?, phone? }`. Created as 
 | --- | --- |
 | `GET /plan` | any signed-in user. → `[{ id, partner, name, premium, items: [[benefitName, tariff], …] }]` (KADCHMA plans) |
 | `GET /diagnosis` | any signed-in user. → `[{ id, name, category }]` (sample diagnoses for the code-request form) |
-| `GET /investigation` | any signed-in user. → `[{ id, category, service, baseline, approved }]` (the KADCHMA price list) |
+| `GET /investigation` | any signed-in user. → `[{ id, category, service, baseline, approved }]` (the KADCHMA price list). `baseline` is internal: it is `null` unless you have `investigation-prices`. Facility accounts read the list on the view-only `price-list` page. |
 
 ### `PUT /investigation/:id` — **page:** `investigation-prices`
 Body (at least one): `{ service?, category?, baseline? (int ≥ 0), approved? (int > 0) }`. → `Investigation`.
@@ -210,7 +211,7 @@ Everyone enrolled, **one list**, newest first. Query: `source=KADCHMA|Website` (
    "kad": "KAD-104-2271",            // the enrollee number: their KADCHMA number, or the number issued to a website sign-up
    "enrollmentNumber": null,         // AIH-2026-482913 for website sign-ups
    "phone": "", "email": null, "address": null, "lga": null,
-   "dateOfBirth": null, "gender": null, "maritalStatus": null,
+   "dateOfBirth": null, "gender": null, "maritalStatus": null, "nin": null /* website sign-ups: the 11-digit NIN if they gave one */,
    "kinName": null, "kinRelationship": null, "kinPhone": null,
    "planId": "P1", "healthPlanId": null,                    // a KADCHMA plan, or a website plan
    "planName": "Formal Sector Standard", "planPartner": "KADCHMA State Scheme", "planPrice": "₦12,000 / yr",
@@ -243,9 +244,13 @@ Status flow: `Pending → Under Review → Approved | Rejected`.
 **`CodeRequest`**:
 ```jsonc
 { "id": "CR-1001", "name": "", "kad": "", "phone": "", "dx": "",
+  "clinicalInvestigation": null,    // optional free text, shown after the diagnosis
   "proc": "",                       // the requested investigations as one line
   "items": [{ "id": "CR-1001-IT-1", "investigationId": "INV-7-1" /* null if typed by hand */, "name": "",
-              "status": "Pending|Approved|Rejected", "reason": null }],
+              "status": "Pending|Approved|Rejected|Reconsideration", "reason": null,
+              "round": 0,            // times it has been sent back for reconsideration
+              "final": false,        // a rejection that can't be sent back again
+              "notes": [{ "id": 1, "kind": "Facility notes|Reconsideration decision", "text": "", "by": "", "at": "" }] }],
   "planId": "P1",
   "refId": "F3", "recvId": "F1", "status": "Pending", "code": null, "reason": null,
   "createdBy": "S. Bello (Desk Officer)", "createdAt": "", "reviewedBy": null, "reviewedAt": null,
@@ -257,10 +262,10 @@ Status flow: `Pending → Under Review → Approved | Rejected`.
 → `[CodeRequest]`, newest first. **Facility accounts only see requests their facility sent or is receiving.**
 
 ### `GET /request/codes` — **page:** `facility-portal`
-For facility accounts: approved codes where this facility is the receiving one (what can be linked to a claim). → `[{ id, code, name, kad, phone, dx, proc, items, plan, referredBy, approvedAt, claims }]` (`proc` names the approved investigations; `items` holds every decision), newest first; `claims` is how many claims this facility has already raised against the code (empty list for other roles).
+For facility accounts: approved codes where this facility is the receiving one (what can be linked to a claim). → `[{ id, code, name, kad, phone, dx, clinicalInvestigation, proc, items, plan, referredBy, approvedAt, claims }]` (`proc` names the approved investigations; `items` holds every decision), newest first; `claims` is how many claims this facility has already raised against the code (empty list for other roles).
 
 ### `POST /request` — **page:** `requests` · **role:** administrator, desk-officer or facility
-Body: `{ name, kad, dx, planId, refId, recvId (all required), items, phone? }`.
+Body: `{ name, kad, dx, planId, refId, recvId (all required), items, phone?, clinicalInvestigation? }`. `clinicalInvestigation` is optional free text (up to 2000 characters): the findings, tests or examinations done so far that support the request.
 `items` lists the investigations requested (1–30): `{ "investigationId": "INV-7-1" }` from the price list, or `{ "name": "Home physiotherapy" }` for something not on it. Duplicates are refused. A single `"proc": "text"` is still accepted as a one-item request.
 Facility accounts always request as their own facility (`refId` is overridden); `recvId` may be the same facility. → `201` `CodeRequest` (status `Pending`).
 
@@ -269,6 +274,12 @@ No body. Only from `Pending` (`409` otherwise). → `CodeRequest`.
 
 ### `POST /request/:id/approve` — same access
 Body (optional): `{ "items": [{ "id": "CR-1024-IT-1", "approved": true|false, "reason"?: "" }] }` — one decision for **every** item. Leave the body out to approve everything. At least one must be approved (`400` otherwise — use reject). Only from `Under Review`. Allocates the next 6-digit authorisation code. → `CodeRequest` with `code`.
+
+### `POST /request/:id/reconsideration` — **page:** `requests` · **role:** facility
+A facility sends rejected investigations back to be looked at again, instead of making a new request. Body: `{ "itemIds": ["CR-1024-IT-2"], "notes": "additional clinical notes (10–2000 characters)" }`. Only for a request the facility sent or receives (`404` otherwise). Each item must be `Rejected` and not `final` (`409` otherwise, or if it is already waiting). The items become `Reconsideration` (`round` goes up by one) and the notes are kept in the item's `notes` history. The request keeps its number and its code. A fully rejected request can be reconsidered too. → `CodeRequest`.
+
+### `POST /request/:id/reconsideration/decide` — same access as approving
+A medical officer or administrator decides what was sent back. Body: `{ "items": [{ "id", "decision": "approve" | "reject", "final"?: boolean, "comment"?: string }] }` — any of the items that are in `Reconsideration` (`409` for others). Approving makes the item `Approved`; rejecting makes it `Rejected` again, and `final: true` stops the facility sending it back again. If the request had no code (everything was rejected) and something is now approved, **the code is issued on this same request** and the request becomes `Approved`. The request's `sent` goes back to `Not sent`, so the facility is told the outcome. → `CodeRequest`.
 
 ### `POST /request/:id/reject` — same access
 Rejects the request and every item on it. Body: `{ "reason"?: string, "items"?: [{ "id", "reason"?: string }] }` — with no `reason`, the per-item reasons are combined (else a default is used). Only from `Under Review`. → `CodeRequest`.
@@ -370,17 +381,17 @@ Every medical officer (and anyone else who has decided something), side by side.
 ```
 
 ### `GET /report/approved-claims` — **page:** `approved-claims`
-Approved **and** paid claims with totals. Query (all optional): `from`, `to` (ISO; filters the **approval** date, `to` exclusive), `facilityId`, `status=Approved|Paid`, `q` (search), `format=csv`.
+Approved **and** paid claims with totals. Query (all optional): `from`, `to` (ISO; filters the **approval** date, `to` exclusive), `facilityId`, `status=Approved|Paid`, `q` (search), `format=csv|pdf`.
 ```jsonc
 { "rows": [{ id, name, kad, facilityId, facilityName, facilityCode, services, amount, linked,
              status /* Approved|Paid */, approvedBy, approvedAt, submittedAt, paymentProofs }],
   "totals": { count, amount, paidAmount, awaitingPaymentAmount,
               "byFacility": [{ facilityId, facilityName, count, amount }] } }
 ```
-`format=csv` returns a spreadsheet-friendly file (UTF-8 with BOM) of the same filtered rows plus a totals block. `400` if `from` ≥ `to`, `404` for an unknown facility.
+`format=csv` returns a spreadsheet-friendly file (UTF-8 with BOM) of the same filtered rows plus a totals block; `format=pdf` returns the same as a PDF document. `400` if `from` ≥ `to`, `404` for an unknown facility.
 
 ### `GET /report/transactions` — **page:** `transactions`
-Money in against money out. Query (all optional): `from`, `to` (ISO; the transaction date, `to` exclusive), `direction=incoming|outgoing`, `status=Pending|Confirmed|Failed`, `q` (reference, counterparty or claim), `format=csv`.
+Money in against money out. Query (all optional): `from`, `to` (ISO; the transaction date, `to` exclusive), `direction=incoming|outgoing`, `status=Pending|Confirmed|Failed`, `q` (reference, counterparty or claim), `format=csv|pdf`.
 ```jsonc
 { "rows": [Transaction],           // newest first; `date` is an ISO timestamp
   "totals": { count,
@@ -390,14 +401,47 @@ Money in against money out. Query (all optional): `from`, `to` (ISO; the transac
               "pending": { count, amount }, "failed": { count, amount },
               "bySource": [{ source, direction, count, amount }] } }
 ```
-`format=csv` returns the filtered rows (reference, date, direction, source, type, counterparty, claim, amount, status) plus a totals block, as UTF-8 with BOM; the export is audit-logged. `400` if `from` ≥ `to`.
+`format=csv` returns the filtered rows (reference, date, direction, source, type, counterparty, claim, amount, status) plus a totals block, as UTF-8 with BOM; `format=pdf` the same as a PDF. The export is audit-logged. `400` if `from` ≥ `to`.
+
+---
+
+## Payments — **page:** `payments` (administrator and finance officer by default)
+
+What each facility is owed, and paying it in one go. A facility is owed its claims that are `Approved` but not yet `Paid`.
+
+| Endpoint | Notes |
+|---|---|
+| `GET /payment/due` | → `{ facilities: [{ facilityId, facilityName, facilityCode, claimCount, amount, oldestApprovedAt, claims: [{ id, name, kad, services, amount, linked, approvedAt, approvedBy }] }], totals: { facilities, claims, amount } }`, biggest amount first |
+| `GET /payment/history` | `from`, `to`, `facilityId` → `{ rows: [{ id: "PAY-2", facilityId, facilityName, amount, claimCount, claimIds, reference, note, paidBy, paidAt }], totals }` |
+| `POST /payment` | **administrator or finance officer.** `multipart/form-data`: `facilityId`, `claimIds` (JSON array), `expectedTotal` (the sum the person saw), optional `reference`, `note`, up to 5 `proofs` files. Pays exactly those claims in one payment: each becomes `Paid`, gets a ledger line (`Facility payment`) and its own copy of the proof. `409` if any claim is no longer awaiting payment, belongs to another facility, or the total changed. → `201` the payment |
+
+Paying a single claim with `POST /claim/:id/pay` (also open to the finance officer) records a one-claim payment, so the history is complete. Reports: the export datasets `payments-due` (one row per facility), `payment-claims` (every unpaid claim, with the facility total) and `payments-made` (the history).
+
+---
+
+## Documents — **page:** `documents` (every staff role by default; not facility accounts)
+
+Files shared with staff. A document is visible to its uploader, to administrators, to everyone with a staff login when `audience` is `everyone`, or only to its `recipients` when `audience` is `selected`. A document you can't see answers `404`, as if it did not exist.
+
+**`StaffDocument`**: `{ id: "DOC-1", title, description, category: "Policy|Form|Contract|Training|Report|Other", audience: "everyone|selected", uploadedBy, uploadedById, createdAt, updatedAt, files: [{ id, name, mime, size }], sharedWithCount, recipients: [{ id, name, role }] /* only for people who manage it */, canManage }`.
+
+| Endpoint | Notes |
+|---|---|
+| `GET /document` | the documents you may see, newest first |
+| `GET /document/people` | **administrator or HR staff.** The staff who can be chosen as recipients (no facility accounts) |
+| `POST /document` | **administrator or HR staff.** `multipart/form-data`: `title` (required), `category`, `description`, `audience`, `recipientIds` (JSON array; at least one when `audience` is `selected`), and 1–5 `files` (PDF, Word, Excel, PowerPoint, text, CSV or image, 25 MB each; checked by content). Files are saved in `<UPLOAD_DIR>/documents/` |
+| `PATCH /document/:id` | whoever uploaded it, or an administrator: `{ title?, description?, category?, audience?, recipientIds? }`. The files stay as they are |
+| `DELETE /document/:id` | whoever uploaded it, or an administrator; the files are removed too |
+| `GET /document/:id/file/:fileId` | downloads a file (audit-logged) |
+
+Audited as `document.upload`, `document.update`, `document.delete` and `document.download`. The export dataset `documents` holds only what the person may see.
 
 ---
 
 ## Reports and export
 
 ### `POST /export/:dataset` — the page that shows the data
-Returns CSV (UTF-8 with BOM). Body (optional): `{ "ids": ["CR-1001", …], "filters": "readable note", "params": { "from", "to" } }` (`params` narrows `reviewers` by decision date) — `ids` limits the file to those records in that order (leave out for everything); `filters` is kept in the audit log. Every export is audit-logged.
+Returns CSV (UTF-8 with BOM), or a PDF with `?format=pdf` (a landscape A4 table with the filters, page numbers and who exported it; wide reports show the main columns only; at most 5,000 rows, `400` beyond that). Body (optional): `{ "ids": ["CR-1001", …], "filters": "readable note", "params": { "from", "to" } }` (`params` narrows `reviewers` by decision date) — `ids` limits the file to those records in that order (leave out for everything); `filters` is kept in the audit log. Every export is audit-logged.
 
 | `dataset` | Page needed (any one) |
 |---|---|
@@ -408,12 +452,14 @@ Returns CSV (UTF-8 with BOM). Body (optional): `{ "ids": ["CR-1001", …], "filt
 | `investigations` | `investigation-prices` |
 | `deliveries` | `notifications` |
 | `reviewers` | `dashboard` |
+| `documents` | `documents` |
+| `payments-due` · `payment-claims` · `payments-made` | `payments` |
 | `access` (who can open which page) | `access` |
 
 Facility accounts only ever receive their own requests and claims. `404` for an unknown dataset, `403` without the page.
 
 ### `GET /report/facility-summary` — **page:** `reports` (administrator by default)
-Codes and claims per facility per month, by creation date. Query (all optional): `from`, `to` (ISO, `to` exclusive), `facilityId`, `tz` (minutes, as `Date#getTimezoneOffset`; default `-60`), `format=csv`.
+Codes and claims per facility per month, by creation date. Query (all optional): `from`, `to` (ISO, `to` exclusive), `facilityId`, `tz` (minutes, as `Date#getTimezoneOffset`; default `-60`), `format=csv|pdf`.
 → `{ rows: [{ month: "2026-07", facilityId, facilityName, facilityCode, codesRequested, codesApproved, codesRejected, codesPending, codeApprovalRate, codesReceived, claimsSubmitted, claimsApproved /* incl. paid */, claimsRejected, claimsAmount, approvedAmount, paidAmount }], totals }`.
 
 ---
@@ -449,7 +495,7 @@ Recorded actions: `auth.login` `auth.login_failed` `auth.login_blocked` · `user
 
 ### `GET /audit` — **page:** `audit` · **role:** administrator
 Query (all optional): `from` (inclusive) · `to` (exclusive) · `actorId` · `entityType` (area: `auth` `user` `access` `facility` `investigation` `transaction` `request` `claim` `enrollment` `report` `audit`) · `action` (exact) · `entityId` · `q` (text in summary / record / person / action) · `page` (default 1) · `pageSize` (default 50, max 200) · `format=csv`.
-→ `{ rows: [AuditEntry], total, page, pageSize, pages }`, newest first. `format=csv` exports the matching entries (newest 10,000) and records the export itself.
+→ `{ rows: [AuditEntry], total, page, pageSize, pages }`, newest first. `format=csv` exports the matching entries (newest 10,000), `format=pdf` the newest 5,000 and records the export itself.
 
 ### `GET /audit/options` — **page:** `audit` · **role:** administrator
 What the filter dropdowns offer. → `{ actors: [{ id, name }], actions: string[], entityTypes: string[] }`

@@ -43,7 +43,7 @@ const FAQSection = () => {
             >
               <button
                 onClick={() => setOpenIndex(openIndex === index ? null : index)}
-                className="flex justify-between items-center w-full text-left"
+                className="flex justify-between items-center w-full text-left bg-gray-50 hover:bg-gray-100 px-4 py-3 rounded-lg"
               >
                 <h3 className="font-semibold text-lg text-[#2E324D]">
                   {faq.question}

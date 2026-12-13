@@ -77,6 +77,42 @@ export default () => {
     ),
   );
 
+  // A facility sends rejected investigations back with extra clinical notes, instead of requesting a new code.
+  api.post(
+    "/:id/reconsideration",
+    requireScreen("requests"),
+    requireRole("facility"),
+    handle(
+      (req) => requestController.requestReconsideration(param(req, "id"), req.body, req.user!),
+      (req, r) => ({
+        action: "request.reconsider_request",
+        entityType: "request",
+        entityId: r.id,
+        summary: `Asked for reconsideration on code request ${r.id} (${r.name}): ${r.items.filter((i) => ((req.body as { itemIds?: string[] })?.itemIds ?? []).includes(i.id)).map((i) => i.name).join(", ")}`,
+        metadata: { itemIds: (req.body as { itemIds?: string[] })?.itemIds ?? [] },
+      }),
+    ),
+  );
+  // The medical officer's decision on what was sent back.
+  api.post(
+    "/:id/reconsideration/decide",
+    ...review,
+    handle(
+      (req) => requestController.decideReconsideration(param(req, "id"), req.body, req.user!),
+      (req, r) => {
+        const decisions = ((req.body as { items?: { id: string; decision: string; final?: boolean }[] })?.items ?? []);
+        const named = (d: string) => decisions.filter((x) => x.decision === d).map((x) => r.items.find((i) => i.id === x.id)?.name ?? x.id);
+        return {
+          action: "request.reconsider_decide",
+          entityType: "request",
+          entityId: r.id,
+          summary: `Decided the reconsideration on code request ${r.id} (${r.name}): approved ${named("approve").join(", ") || "none"}; rejected ${named("reject").join(", ") || "none"}${r.code ? ` — code ${r.code}` : ""}`,
+          metadata: { decisions },
+        };
+      },
+    ),
+  );
+
   // Relaying the decision to the facility is the desk's job, not the facility's.
   api.post(
     "/:id/sent",

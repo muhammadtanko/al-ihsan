@@ -1,12 +1,13 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Download, Search, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { auditQuery, useAuditLog, useAuditOptions, type AuditFilters } from "../data/hooks";
 import { actionLabel, actionTone, areaLabel, areaOf } from "../data/audit";
 import { ROLE_LABEL } from "../access/usersStore";
 import { errorMessage, http } from "../../lib/http";
 import { useToast } from "../components/Toast";
-import { Button, Input, ModuleHeader, Panel, Select, Table, Tag, Td, Th } from "../components/blueprint";
+import { Input, ModuleHeader, Panel, Select, Table, Tag, Td, Th } from "../components/blueprint";
 import type { AuditEntry, ConsoleRole } from "../types";
+import { ExportMenu, type ExportFormat } from "../components/ExportMenu";
 
 type Preset = "today" | "7d" | "30d" | "all" | "custom";
 
@@ -134,10 +135,10 @@ export default function AuditPage() {
     setQ("");
   };
 
-  const exportCsv = async () => {
+  const exportLog = async (format: ExportFormat) => {
     setExporting(true);
     try {
-      await http.download(auditQuery(filters, { format: "csv" }), "audit-log.csv");
+      await http.download(auditQuery(filters, { format }), `audit-log.${format}`);
       toast("Audit log exported — check your downloads.");
     } catch (err) {
       toast(errorMessage(err));
@@ -155,9 +156,7 @@ export default function AuditPage() {
         title="Audit Log"
         description="A permanent record of what happened in the system and who did it — sign-ins, approvals, payments, access changes and more. Entries can be searched and exported, but never edited or deleted."
         action={
-          <Button variant="primary" onClick={exportCsv} disabled={exporting || !data || data.total === 0}>
-            <Download size={15} /> {exporting ? "Exporting…" : "Export CSV"}
-          </Button>
+<ExportMenu variant="primary" busy={exporting} disabled={!data || data.total === 0} onExport={(f) => void exportLog(f)} />
         }
       />
 
@@ -173,7 +172,7 @@ export default function AuditPage() {
                   aria-pressed={preset === p.value}
                   onClick={() => setPreset(p.value)}
                   className={`px-3 py-1.5 text-sm font-semibold border-r border-[#2E324D]/20 last:border-r-0 ${
-                    preset === p.value ? "bg-[#2E324D] text-white" : "bg-white text-[#2E324D] hover:bg-black/5"
+                    preset === p.value ? "bg-[#2E324D] text-white" : "bg-[#2E324D]/[0.07] text-[#2E324D] hover:bg-[#2E324D]/15"
                   }`}
                 >
                   {p.label}
@@ -256,7 +255,7 @@ export default function AuditPage() {
           {entityId && (
             <span className="inline-flex items-center gap-1 bg-[#A8D235]/20 text-[#2E324D] text-xs font-semibold px-2 py-1">
               Record: <span className="font-mono">{entityId}</span>
-              <button type="button" onClick={() => setEntityId("")} aria-label="Clear record filter" className="hover:text-[#EC3338]">
+              <button type="button" onClick={() => setEntityId("")} aria-label="Clear record filter" className="bg-white/60 hover:bg-red-100 hover:text-[#EC3338] p-0.5">
                 <X size={13} />
               </button>
             </span>
@@ -267,7 +266,7 @@ export default function AuditPage() {
             {isFetching && data ? " · updating…" : ""}
           </span>
           {filtered && (
-            <button type="button" onClick={reset} className="ml-auto text-sm font-semibold text-[#5d7416] hover:underline">
+            <button type="button" onClick={reset} className="ml-auto text-sm font-semibold text-[#5d7416] font-semibold bg-[#A8D235]/20 hover:bg-[#A8D235]/35 px-2 py-0.5">
               Clear filters
             </button>
           )}
@@ -327,7 +326,7 @@ export default function AuditPage() {
                                 setEntityId(r.entityId!);
                               }}
                               title={`Show everything that happened to ${r.entityId}`}
-                              className="font-mono text-xs text-[#5d7416] hover:underline"
+                              className="font-mono text-xs text-[#5d7416] font-semibold bg-[#A8D235]/20 hover:bg-[#A8D235]/35 px-2 py-0.5"
                             >
                               {r.entityId}
                             </button>
@@ -362,7 +361,7 @@ export default function AuditPage() {
                     type="button"
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
                     disabled={page <= 1}
-                    className="inline-flex items-center gap-1 text-sm font-semibold px-2.5 py-1.5 border border-[#2E324D]/20 bg-white hover:bg-black/5 disabled:opacity-40 disabled:hover:bg-white"
+                    className="inline-flex items-center gap-1 text-sm font-semibold px-2.5 py-1.5 border border-[#2E324D]/20 bg-[#2E324D]/[0.07] hover:bg-[#2E324D]/15 disabled:opacity-40 disabled:hover:bg-[#2E324D]/[0.07]"
                   >
                     <ChevronLeft size={15} /> Newer
                   </button>
@@ -373,7 +372,7 @@ export default function AuditPage() {
                     type="button"
                     onClick={() => setPage((p) => Math.min(data.pages, p + 1))}
                     disabled={page >= data.pages}
-                    className="inline-flex items-center gap-1 text-sm font-semibold px-2.5 py-1.5 border border-[#2E324D]/20 bg-white hover:bg-black/5 disabled:opacity-40 disabled:hover:bg-white"
+                    className="inline-flex items-center gap-1 text-sm font-semibold px-2.5 py-1.5 border border-[#2E324D]/20 bg-[#2E324D]/[0.07] hover:bg-[#2E324D]/15 disabled:opacity-40 disabled:hover:bg-[#2E324D]/[0.07]"
                   >
                     Older <ChevronRight size={15} />
                   </button>

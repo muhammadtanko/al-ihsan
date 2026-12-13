@@ -63,6 +63,9 @@ export interface RequestView extends CodeRequest {
   verifyLabel: string;
   items: (CodeRequest["items"][number] & { coverage: { tone: Tone; label: string } })[];
   partial: string | null; // "2 of 3 approved" when some investigations were turned down
+  reconsidering: boolean; // some investigations were sent back and wait for a medical officer
+  canAskReconsideration: boolean; // a facility can send rejected investigations back (any not marked final)
+  queueStatus: string; // what the review queue calls it: "Reconsideration" while sent back, else its status
   decided: boolean;
   canStart: boolean;
   canDecide: boolean;
@@ -122,6 +125,13 @@ interface ConsoleDataContextValue {
   // For a code request, `items` gives the decision on each investigation (all approved if left out).
   approve: (id: string, items?: { id: string; approved: boolean; reason?: string }[]) => Promise<{ code: string | null } | null>;
   reject: (id: string, reason: string, items?: { id: string; reason?: string }[]) => Promise<boolean>;
+  // A facility sends rejected investigations back, with extra clinical notes.
+  requestReconsideration: (id: string, itemIds: string[], notes: string) => Promise<boolean>;
+  // A medical officer decides what was sent back.
+  decideReconsideration: (
+    id: string,
+    decisions: { id: string; decision: "approve" | "reject"; final?: boolean; comment?: string }[],
+  ) => Promise<{ code: string | null } | null>;
   markSent: (id: string) => Promise<boolean>;
   submitCodeRequest: (form: NewRequestForm) => Promise<string | null>;
   submitClaim: (form: NewClaimForm) => Promise<string | null>;
@@ -158,7 +168,14 @@ function coverageFor(plan: Plan, proc: string): { tone: Tone; label: string } {
 function responseFor(r: CodeRequest): string | null {
   if (r.status === "Approved") {
     const refused = r.items.filter((i) => i.status === "Rejected");
-    const note = refused.length ? `\nNot approved: ${refused.map((i) => (i.reason ? `${i.name} (${i.reason})` : i.name)).join("; ")}` : "";
+    const again = r.items.filter((i) => i.status === "Approved" && i.round > 0);
+    const note = [
+      again.length ? `Approved on reconsideration: ${again.map((i) => i.name).join("; ")}` : "",
+      refused.length ? `Not approved: ${refused.map((i) => (i.reason ? `${i.name} (${i.reason})` : i.name)).join("; ")}` : "",
+    ]
+      .filter(Boolean)
+      .map((l) => `\n${l}`)
+      .join("");
     return `Kadchma/AL-IHSANTPA/${r.name}/${r.code}/Code approved${note}`;
   }
   if (r.status === "Rejected") return `Kadchma/AL-IHSANTPA/${r.name}/Code rejected/${r.reason ?? ""}`;
@@ -271,6 +288,9 @@ export function ConsoleDataProvider({ children }: { children: ReactNode }) {
           r.status === "Approved" && r.items.some((i) => i.status === "Rejected")
             ? `${r.items.filter((i) => i.status === "Approved").length} of ${r.items.length} approved`
             : null,
+        reconsidering: r.items.some((i) => i.status === "Reconsideration"),
+        canAskReconsideration: user?.role === "facility" && r.items.some((i) => i.status === "Rejected" && !i.final),
+        queueStatus: r.items.some((i) => i.status === "Reconsideration") ? "Reconsideration" : r.status,
         decided,
         canStart: r.status === "Pending",
         canDecide: r.status === "Under Review",
@@ -284,7 +304,7 @@ export function ConsoleDataProvider({ children }: { children: ReactNode }) {
         ],
       };
     },
-    [requests, planById, facilityById],
+    [requests, planById, facilityById, user],
   );
 
   const claimView = useCallback(
@@ -370,6 +390,20 @@ export function ConsoleDataProvider({ children }: { children: ReactNode }) {
     [run],
   );
 
+  const requestReconsideration = useCallback(
+    async (id: string, itemIds: string[], notes: string) =>
+      (await run(() => http.post(`/request/${id}/reconsideration`, { itemIds, notes }), ["requests", "dashboard", "codes"])) !== null,
+    [run],
+  );
+
+  const decideReconsideration = useCallback(
+    async (id: string, decisions: { id: string; decision: "approve" | "reject"; final?: boolean; comment?: string }[]) => {
+      const res = await run(() => http.post<{ code?: string | null }>(`/request/${id}/reconsideration/decide`, { items: decisions }), ["requests", "dashboard", "codes", "deliveries"]);
+      return res ? { code: res.code ?? null } : null;
+    },
+    [run],
+  );
+
   const markSent = useCallback(
     async (id: string) => (await run(() => http.post(`/request/${id}/sent`), ["requests", "deliveries"])) !== null,
     [run],
@@ -384,6 +418,7 @@ export function ConsoleDataProvider({ children }: { children: ReactNode }) {
             kad: form.kad,
             phone: form.phone,
             dx: form.dx,
+            clinicalInvestigation: form.clinicalInvestigation.trim() || undefined,
             items: form.items.map((i) => (i.investigationId ? { investigationId: i.investigationId } : { name: i.name })),
             planId: form.planId,
             refId: form.refId,
@@ -500,6 +535,8 @@ export function ConsoleDataProvider({ children }: { children: ReactNode }) {
       startReview,
       approve,
       reject,
+      requestReconsideration,
+      decideReconsideration,
       markSent,
       submitCodeRequest,
       submitClaim,
@@ -534,6 +571,8 @@ export function ConsoleDataProvider({ children }: { children: ReactNode }) {
       startReview,
       approve,
       reject,
+      requestReconsideration,
+      decideReconsideration,
       markSent,
       submitCodeRequest,
       submitClaim,

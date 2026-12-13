@@ -10,7 +10,6 @@ import {
 } from "../models/report.model";
 import { transactionDto } from "../utils/mappers";
 import { notFound } from "../utils/errors";
-import { toCsv } from "../utils/csv";
 import { ok } from "../utils/http";
 
 const DAY = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : "");
@@ -80,8 +79,8 @@ class ReportController {
     return ok(await this.approvedClaims(query));
   }
 
-  // The same report as a spreadsheet-friendly CSV (UTF-8 with BOM so Excel reads ₦ and accents).
-  async approvedClaimsCsv(rawQuery: unknown) {
+  // The same report as rows, for a spreadsheet (CSV) or a document (PDF).
+  async approvedClaimsTable(rawQuery: unknown) {
     const query = approvedClaimsQuerySchema.parse(rawQuery);
     const { rows, totals } = await this.approvedClaims(query);
 
@@ -94,11 +93,17 @@ class ReportController {
       ["Paid (NGN)", totals.paidAmount],
       ["Awaiting payment (NGN)", totals.awaitingPaymentAmount],
     ];
-    const body = toCsv(lines);
 
     const facility = query.facilityId ? `-${query.facilityId}` : "";
     const range = query.from || query.to ? `-${DAY(query.from ?? null) || "start"}_to_${DAY(query.to ?? null) || "now"}` : "-all-time";
-    return { body, filename: `approved-claims${facility}${range}.csv` };
+    const window = query.from || query.to ? `Approved ${DAY(query.from ?? null) || "…"} to ${DAY(query.to ?? null) || "now"}` : "All time";
+    return {
+      lines,
+      base: `approved-claims${facility}${range}`,
+      title: "Approved claims",
+      subtitle: [window, query.facilityId && `Facility ${query.facilityId}`, query.status, query.q && `search "${query.q}"`].filter(Boolean).join("  ·  "),
+      columns: ["Claim", "Enrollee", "Facility", "Services", "Amount (NGN)", "Linked code", "Status", "Approved by", "Approved on"],
+    };
   }
 
   // Money in (premiums from self-enrollment) against money out (claim payments, refunds).
@@ -148,7 +153,7 @@ class ReportController {
     return ok(await this.transactions(transactionsQuerySchema.parse(rawQuery)));
   }
 
-  async transactionsCsv(rawQuery: unknown) {
+  async transactionsTable(rawQuery: unknown) {
     const query = transactionsQuerySchema.parse(rawQuery);
     const { rows, totals } = await this.transactions(query);
     const lines: (string | number | null)[][] = [
@@ -162,7 +167,13 @@ class ReportController {
       ["Failed entries", totals.failed.count],
     ];
     const range = query.from || query.to ? `-${DAY(query.from ?? null) || "start"}_to_${DAY(query.to ?? null) || "now"}` : "-all-time";
-    return { body: toCsv(lines), filename: `transactions${query.direction ? `-${query.direction}` : ""}${range}.csv` };
+    const window = query.from || query.to ? `${DAY(query.from ?? null) || "…"} to ${DAY(query.to ?? null) || "now"}` : "All time";
+    return {
+      lines,
+      base: `transactions${query.direction ? `-${query.direction}` : ""}${range}`,
+      title: "Transactions",
+      subtitle: [window, query.direction, query.status, query.q && `search "${query.q}"`].filter(Boolean).join("  ·  "),
+    };
   }
 
   // Codes and claims for each facility in each month, counted by the day they were created.
@@ -237,19 +248,27 @@ class ReportController {
     return ok(await this.facilitySummary(facilitySummaryQuerySchema.parse(rawQuery)));
   }
 
-  async facilitySummaryCsv(rawQuery: unknown) {
+  async facilitySummaryTable(rawQuery: unknown) {
     const query = facilitySummaryQuerySchema.parse(rawQuery);
     const { rows, totals } = await this.facilitySummary(query);
     const figures = (r: typeof totals) => [
       r.codesRequested, r.codesApproved, r.codesRejected, r.codesPending, r.codeApprovalRate, r.codesReceived,
       r.claimsSubmitted, r.claimsApproved, r.claimsRejected, r.claimsAmount, r.approvedAmount, r.paidAmount,
     ];
-    const body = toCsv([
+    const lines: (string | number | null)[][] = [
       ["Month", "Facility", "Facility code", "Codes requested", "Codes approved", "Codes rejected", "Codes pending", "Code approval %", "Codes received", "Claims submitted", "Claims approved", "Claims rejected", "Claimed (NGN)", "Approved (NGN)", "Paid (NGN)"],
       ...rows.map((r) => [r.month, r.facilityName, r.facilityCode, ...figures(r)]),
       ["Total", "", "", ...figures(totals)],
-    ]);
-    return { body, filename: `facility-monthly-summary-${new Date().toISOString().slice(0, 10)}.csv` };
+    ];
+
+    const window = query.from || query.to ? `${DAY(query.from ?? null) || "…"} to ${DAY(query.to ?? null) || "now"}` : "All time";
+    return {
+      lines,
+      base: `facility-monthly-summary-${new Date().toISOString().slice(0, 10)}`,
+      title: "Facility monthly summary",
+      subtitle: [window, query.facilityId && `Facility ${query.facilityId}`].filter(Boolean).join("  ·  "),
+      columns: ["Month", "Facility", "Codes requested", "Codes approved", "Codes rejected", "Codes pending", "Code approval %", "Codes received", "Claims submitted", "Claims approved", "Claims rejected", "Claimed (NGN)", "Approved (NGN)", "Paid (NGN)"],
+    };
   }
 }
 

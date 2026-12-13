@@ -165,7 +165,7 @@ export default function AccessControlPage() {
                           onError: (err) => toast(errorMessage(err)),
                         })
                       }
-                      className="text-xs font-semibold text-[#5d7416] hover:underline disabled:text-gray-300 disabled:no-underline whitespace-nowrap"
+                      className="text-xs font-semibold text-[#5d7416] font-semibold bg-[#A8D235]/20 hover:bg-[#A8D235]/35 px-2 py-0.5 disabled:text-gray-300 disabled:bg-gray-100 disabled:hover:bg-gray-100 whitespace-nowrap"
                     >
                       Reset
                     </button>

@@ -375,7 +375,7 @@ const EnrollPage = () => {
                       className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${
                         facilityId === f.id
                           ? "border-[#A8D235] bg-[#A8D235]/10"
-                          : "border-gray-200 hover:border-gray-300"
+                          : "border-gray-200 bg-gray-50 hover:border-gray-300"
                       }`}
                     >
                       <input
@@ -417,7 +417,7 @@ const EnrollPage = () => {
                     className={`text-left p-5 rounded-xl border-2 transition-all ${
                       planId === p.id
                         ? "border-[#A8D235] bg-[#A8D235]/5 shadow-md"
-                        : "border-gray-200 hover:border-gray-300"
+                        : "border-gray-200 bg-gray-50 hover:border-gray-300"
                     }`}
                   >
                     <h3 className="font-bold text-[#2E324D]">{p.name}</h3>
@@ -485,7 +485,7 @@ const EnrollPage = () => {
                     <button
                       type="button"
                       onClick={() => removeDependent(i)}
-                      className="text-[#EC3338] hover:text-[#d62d32]"
+                      className="text-[#EC3338] bg-red-50 hover:bg-red-100 p-1.5 rounded"
                     >
                       <Trash2 size={16} />
                     </button>
@@ -587,7 +587,7 @@ const EnrollPage = () => {
               type="button"
               onClick={back}
               disabled={step === 1}
-              className="flex items-center gap-1 px-5 py-2.5 rounded-lg border border-gray-300 font-medium text-gray-600 disabled:opacity-40 hover:bg-gray-50"
+              className="flex items-center gap-1 px-5 py-2.5 rounded-lg border border-gray-300 bg-gray-100 font-medium text-gray-700 disabled:opacity-40 hover:bg-gray-200"
             >
               <ChevronLeft size={18} /> Back
             </button>

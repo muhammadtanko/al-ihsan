@@ -91,6 +91,7 @@ class EnrollmentController {
               dateOfBirth: input.personal.dateOfBirth,
               gender: input.personal.gender,
               maritalStatus: input.personal.maritalStatus,
+              nin: input.personal.nin || null,
               email: input.contact.email.toLowerCase(),
               phone: input.contact.phone,
               address: input.contact.address,

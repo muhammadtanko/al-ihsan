@@ -76,8 +76,8 @@ export function Button({
   const base = "inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed";
   const variants = {
     primary: "relative bg-[#A8D235] text-[#2E324D] border border-[#A8D235] hover:bg-[#92bb2d]",
-    secondary: "border border-[#2E324D]/20 text-[#2E324D] hover:bg-[#2E324D]/5",
-    ghost: "text-[#5d7416] hover:bg-[#A8D235]/10 border border-transparent",
+    secondary: "border border-[#2E324D]/20 bg-[#2E324D]/[0.07] text-[#2E324D] hover:bg-[#2E324D]/15",
+    ghost: "text-[#5d7416] bg-[#A8D235]/20 hover:bg-[#A8D235]/35 border border-transparent",
     danger: "relative bg-[#EC3338] text-white border border-[#EC3338] hover:bg-[#d62d32]",
     info: "relative bg-blue-600 text-white border border-blue-600 hover:bg-blue-700",
     teal: "relative bg-teal-600 text-white border border-teal-600 hover:bg-teal-700",

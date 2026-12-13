@@ -5,6 +5,8 @@
 import { prisma } from "../connections/prisma.conn";
 import analyticsController from "../controllers/analytics.controller";
 import type { AuthUser } from "../middlewares/auth.middleware";
+import { canManage, visibleTo } from "../controllers/document.controller";
+import { dueByFacility } from "./payments";
 import { effectiveScreens, parseOverride, ROLE_LABEL, SCREENS, type ConsoleRole, type ScreenId } from "./access";
 import { enrolleeStatus } from "./enrollee-status";
 
@@ -18,6 +20,8 @@ export interface Sheet {
 export interface Dataset {
   screens: ScreenId[]; // any one of these pages grants it
   label: string;
+  title: string; // heading on the PDF
+  pdfColumns?: string[]; // the PDF has room for fewer columns than the CSV; leave out for all
   // `params` carries anything a dataset can be narrowed by besides its rows (e.g. a date window).
   build: (user: AuthUser, params: Record<string, string>) => Promise<Sheet>;
 }
@@ -31,6 +35,8 @@ export const DATASETS: Record<string, Dataset> = {
   requests: {
     screens: ["requests", "queue", "dashboard", "facility-portal"],
     label: "pre-authorisation-code-requests",
+    title: "Pre authorisation code requests",
+    pdfColumns: ["Reference", "Created", "Enrollee", "Enrollee number", "Diagnosis", "Requested", "Approved", "Rejected", "Sent back for reconsideration", "Referring facility", "Receiving facility", "Status", "Code"],
     async build(user) {
       const mine = own(user);
       const list = await prisma.codeRequest.findMany({
@@ -39,13 +45,14 @@ export const DATASETS: Record<string, Dataset> = {
         orderBy: { createdAt: "desc" },
       });
       return {
-        header: ["Reference", "Created", "Enrollee", "Enrollee number", "Phone", "Plan", "Diagnosis", "Requested", "Approved", "Rejected", "Referring facility", "Receiving facility", "Status", "Code", "Reason", "Recorded by", "Decided by", "Decided on", "Response"],
+        header: ["Reference", "Created", "Enrollee", "Enrollee number", "Phone", "Plan", "Diagnosis", "Clinical investigation", "Requested", "Approved", "Rejected", "Sent back for reconsideration", "Referring facility", "Receiving facility", "Status", "Code", "Reason", "Recorded by", "Decided by", "Decided on", "Response"],
         rows: list.map((r) => ({
           id: r.id,
           cells: [
-            r.id, moment(r.createdAt), r.name, r.kad, r.phone, r.plan.name, r.dx, r.proc,
+            r.id, moment(r.createdAt), r.name, r.kad, r.phone, r.plan.name, r.dx, r.clinicalInvestigation, r.proc,
             r.items.filter((i) => i.status === "Approved").map((i) => i.name).join("; "),
             r.items.filter((i) => i.status === "Rejected").map((i) => (i.reason ? `${i.name} (${i.reason})` : i.name)).join("; "),
+            r.items.filter((i) => i.round > 0).map((i) => `${i.name} (sent back ${i.round}x, ${i.status.toLowerCase()}${i.final ? ", final" : ""})`).join("; "),
             r.refFacility.name, r.recvFacility.name, r.status, r.code, r.reason, r.createdBy, r.reviewedBy, moment(r.reviewedAt), r.sent,
           ],
         })),
@@ -55,6 +62,8 @@ export const DATASETS: Record<string, Dataset> = {
   claims: {
     screens: ["claims", "queue", "dashboard", "facility-portal"],
     label: "claims",
+    title: "Claims",
+    pdfColumns: ["Reference", "Submitted", "Enrollee", "Enrollee number", "Facility", "Services", "Amount (NGN)", "Linked code", "Status", "Decided by"],
     async build(user) {
       const mine = own(user);
       const list = await prisma.claim.findMany({
@@ -74,14 +83,16 @@ export const DATASETS: Record<string, Dataset> = {
   enrollees: {
     screens: ["enrollees"],
     label: "enrollees",
+    title: "Enrollees",
+    pdfColumns: ["Enrollee number", "Name", "Source", "Phone", "Plan", "Primary facility", "Status", "Enrolled", "Expires"],
     async build() {
       const list = await prisma.enrollee.findMany({ include: { plan: true, healthPlan: true, facility: true }, orderBy: { name: "asc" } });
       return {
-        header: ["Enrollee number", "Enrollment number", "Source", "Name", "Gender", "Date of birth", "Marital status", "Phone", "Email", "Address", "LGA", "Next of kin", "Relationship", "Next of kin phone", "Plan", "Primary facility", "Status", "Enrolled", "Expires", "Days to expiry", "Photo"],
+        header: ["Enrollee number", "Enrollment number", "Source", "Name", "Gender", "Date of birth", "Marital status", "NIN", "Phone", "Email", "Address", "LGA", "Next of kin", "Relationship", "Next of kin phone", "Plan", "Primary facility", "Status", "Enrolled", "Expires", "Days to expiry", "Photo"],
         rows: list.map((e) => ({
           id: e.id,
           cells: [
-            e.kad, e.enrollmentNumber, e.source, e.name, e.gender, e.dateOfBirth, e.maritalStatus, e.phone, e.email, e.address, e.lga,
+            e.kad, e.enrollmentNumber, e.source, e.name, e.gender, e.dateOfBirth, e.maritalStatus, e.nin, e.phone, e.email, e.address, e.lga,
             e.kinName, e.kinRelationship, e.kinPhone, e.plan?.name ?? e.healthPlan?.name ?? "", e.facility?.name ?? "",
             enrolleeStatus(e), day(e.enrolledAt), day(e.expiresAt),
             e.expiresAt ? Math.ceil((e.expiresAt.getTime() - Date.now()) / 86_400_000) : null,
@@ -94,6 +105,7 @@ export const DATASETS: Record<string, Dataset> = {
   facilities: {
     screens: ["facilities"],
     label: "facilities",
+    title: "Facilities",
     async build() {
       const [list, requested, received, claims] = await Promise.all([
         prisma.facility.findMany({ orderBy: { name: "asc" } }),
@@ -121,6 +133,7 @@ export const DATASETS: Record<string, Dataset> = {
   users: {
     screens: ["hr"],
     label: "users",
+    title: "Users and staff",
     async build() {
       const [list, facility] = await Promise.all([prisma.user.findMany({ orderBy: { id: "asc" } }), names()]);
       return {
@@ -136,6 +149,8 @@ export const DATASETS: Record<string, Dataset> = {
   activities: {
     screens: ["activities"],
     label: "activities",
+    title: "Activities",
+    pdfColumns: ["Date", "Title", "Type", "Location", "Description", "Registered by"],
     async build() {
       const list = await prisma.activity.findMany({ include: { files: true }, orderBy: { date: "desc" } });
       return {
@@ -148,19 +163,22 @@ export const DATASETS: Record<string, Dataset> = {
     },
   },
   investigations: {
-    screens: ["investigation-prices"],
+    screens: ["investigation-prices", "price-list"],
     label: "investigation-prices",
-    async build() {
+    title: "Investigation price list",
+    async build(user) {
       const list = await prisma.investigation.findMany({ orderBy: { sortOrder: "asc" } });
+      const internal = user.screens.includes("investigation-prices"); // baseline prices are for price managers only
       return {
-        header: ["ID", "Category", "Service", "Baseline price (NGN)", "Approved price (NGN)"],
-        rows: list.map((i) => ({ id: i.id, cells: [i.id, i.category, i.service, i.baseline, i.approved] })),
+        header: internal ? ["ID", "Category", "Service", "Baseline price (NGN)", "Approved price (NGN)"] : ["ID", "Category", "Service", "Approved price (NGN)"],
+        rows: list.map((i) => ({ id: i.id, cells: internal ? [i.id, i.category, i.service, i.baseline, i.approved] : [i.id, i.category, i.service, i.approved] })),
       };
     },
   },
   deliveries: {
     screens: ["notifications"],
     label: "message-deliveries",
+    title: "Message delivery log",
     async build() {
       const list = await prisma.delivery.findMany({ orderBy: { time: "desc" } });
       return {
@@ -172,10 +190,12 @@ export const DATASETS: Record<string, Dataset> = {
   access: {
     screens: ["access"],
     label: "page-access",
+    title: "Page access",
+    pdfColumns: ["Staff ID", "Name", "Role", "Status", "Customised", "Pages"],
     async build() {
       const list = await prisma.user.findMany({ orderBy: { id: "asc" } });
       return {
-        header: ["Staff ID", "Name", "Email", "Role", "Status", "Customised", ...SCREENS],
+        header: ["Staff ID", "Name", "Email", "Role", "Status", "Customised", ...SCREENS, "Pages"],
         rows: list.map((u) => {
           const pages = effectiveScreens(u);
           return {
@@ -184,15 +204,84 @@ export const DATASETS: Record<string, Dataset> = {
               u.id, u.name, u.email, ROLE_LABEL[u.role as ConsoleRole] ?? u.role, u.status,
               parseOverride(u.accessOverride) ? "Yes" : "No",
               ...SCREENS.map((s) => (pages.includes(s) ? "Yes" : "")),
+              pages.join(", "),
             ],
           };
         }),
       };
     },
   },
+  documents: {
+    screens: ["documents"],
+    label: "documents",
+    title: "Documents",
+    async build(user) {
+      const list = await prisma.staffDocument.findMany({ where: visibleTo(user), include: { files: true, recipients: { include: { user: { select: { name: true } } } } }, orderBy: { createdAt: "desc" } });
+      return {
+        header: ["Reference", "Title", "Category", "Files", "Shared with", "Uploaded by", "Uploaded on"],
+        rows: list.map((d) => ({
+          id: d.id,
+          cells: [
+            d.id, d.title, d.category, d.files.map((f) => f.name).join("; "),
+            d.audience === "everyone" ? "All staff" : canManage(user, d) ? d.recipients.map((r) => r.user.name).join("; ") : "Selected people",
+            d.uploadedBy, day(d.createdAt),
+          ],
+        })),
+      };
+    },
+  },
+  "payments-due": {
+    screens: ["payments"],
+    label: "payments-due-by-facility",
+    title: "Payments due by facility",
+    async build() {
+      const list = await dueByFacility();
+      return {
+        header: ["Facility", "Facility code", "Claims awaiting payment", "Amount due (NGN)", "Oldest approval", "Newest approval"],
+        rows: list.map((f) => ({
+          id: f.facilityId,
+          cells: [f.facilityName, f.facilityCode, f.claimCount, f.amount, day(f.oldestApprovedAt), day(f.claims[f.claims.length - 1]?.approvedAt ?? null)],
+        })),
+      };
+    },
+  },
+  "payment-claims": {
+    screens: ["payments"],
+    label: "claims-awaiting-payment",
+    title: "Claims awaiting payment",
+    pdfColumns: ["Facility", "Claim", "Enrollee", "Services", "Linked code", "Approved on", "Claim amount (NGN)", "Facility total due (NGN)"],
+    async build() {
+      const list = await dueByFacility();
+      return {
+        header: ["Facility", "Facility code", "Claim", "Enrollee", "Enrollee number", "Services", "Linked code", "Approved on", "Approved by", "Claim amount (NGN)", "Facility total due (NGN)"],
+        rows: list.flatMap((f) =>
+          f.claims.map((c) => ({
+            id: c.id,
+            cells: [f.facilityName, f.facilityCode, c.id, c.name, c.kad, c.services, c.linked, day(c.approvedAt), c.approvedBy, c.amount, f.amount],
+          })),
+        ),
+      };
+    },
+  },
+  "payments-made": {
+    screens: ["payments"],
+    label: "payments-made",
+    title: "Payments made",
+    async build() {
+      const list = await prisma.payment.findMany({ include: { facility: true, claims: { select: { id: true } } }, orderBy: { paidAt: "desc" } });
+      return {
+        header: ["Payment", "Paid on", "Facility", "Facility code", "Claims", "Amount (NGN)", "Reference", "Note", "Paid by", "Claim references"],
+        rows: list.map((p) => ({
+          id: p.id,
+          cells: [p.id, moment(p.paidAt), p.facility.name, p.facility.code, p.claimCount, p.amount, p.reference, p.note, p.paidBy, p.claims.map((c) => c.id).sort().join(" ")],
+        })),
+      };
+    },
+  },
   reviewers: {
     screens: ["dashboard"],
     label: "medical-officer-performance",
+    title: "Medical officer performance",
     async build(_user, params) {
       const { payLoad } = await analyticsController.reviewers(params);
       return {

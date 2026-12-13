@@ -102,7 +102,7 @@ const HomePage = () => {
                 </button>
                 <button
                 onClick={() => navigate("/contact")}
-                className="bg-transparent border-2 border-white text-white px-6 md:px-8 py-3 md:py-4 rounded-lg font-semibold text-base md:text-lg hover:bg-white hover:text-[#2E324D] transition-all transform hover:scale-105">
+                className="bg-white/10 border-2 border-white text-white px-6 md:px-8 py-3 md:py-4 rounded-lg font-semibold text-base md:text-lg hover:bg-white hover:text-[#2E324D] transition-all transform hover:scale-105">
                   Contact Us
                 </button>
                 <button 
@@ -260,7 +260,7 @@ const HomePage = () => {
                 Get Started Today <ArrowRight size={20} />
               </button>
 
-              <button className="bg-transparent border-2 border-white text-white px-8 md:px-10 py-3 md:py-4 rounded-lg font-bold text-base md:text-lg hover:bg-white hover:text-[#2E324D] transition-all transform hover:scale-105 mx-auto sm:mx-0">
+              <button className="bg-white/10 border-2 border-white text-white px-8 md:px-10 py-3 md:py-4 rounded-lg font-bold text-base md:text-lg hover:bg-white hover:text-[#2E324D] transition-all transform hover:scale-105 mx-auto sm:mx-0">
                 Download Brochure
               </button>
             </div>

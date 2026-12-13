@@ -13,6 +13,8 @@ import enrolleeRoutes from "./routes/enrollee.route";
 import facilityRoutes from "./routes/facility.route";
 import diagnosisRoutes from "./routes/diagnosis.route";
 import auditRoutes from "./routes/audit.route";
+import documentRoutes from "./routes/document.route";
+import paymentRoutes from "./routes/payment.route";
 import reportRoutes from "./routes/report.route";
 import investigationRoutes from "./routes/investigation.route";
 import notificationRoutes from "./routes/notification.route";
@@ -48,6 +50,8 @@ export function createApp() {
   app.use("/api/v1/notification", notificationRoutes());
   app.use("/api/v1/audit", auditRoutes());
   app.use("/api/v1/report", reportRoutes());
+  app.use("/api/v1/payment", paymentRoutes());
+  app.use("/api/v1/document", documentRoutes());
   app.use("/api/v1/analytics", analyticsRoutes());
   app.use("/api/v1/activity", activityRoutes());
 

@@ -105,9 +105,9 @@ export default () => {
     ),
   );
 
-  // Payment is recorded by administrators.
+  // Payment is recorded by administrators and the finance officer.
   // Proof of payment (receipts, transfer confirmations) can come with it or be added afterwards.
-  const payment = [requireScreen("claims"), requireRole("administrator")];
+  const payment = [requireScreen("claims", "payments"), requireRole("administrator", "finance-officer")];
   api.post(
     "/:id/pay",
     ...payment,

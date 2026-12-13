@@ -87,6 +87,9 @@ function ClaimForm({ code, onClose }: { code: ApprovedCode; onClose: () => void 
         <Info label="Phone">{code.phone || "—"}</Info>
         <Info label="Plan">{code.plan}</Info>
         <Info label="Diagnosis">{code.dx}</Info>
+        <Info label="Clinical investigation">
+          {code.clinicalInvestigation ? <span className="whitespace-pre-line">{code.clinicalInvestigation}</span> : <span className="text-gray-400">None given</span>}
+        </Info>
         <Info label="Referred by">{code.referredBy}</Info>
         {code.claims > 0 && (
           <Info label="Earlier claims">{`${code.claims} already submitted against this code`}</Info>
@@ -186,7 +189,7 @@ function ClaimForm({ code, onClose }: { code: ApprovedCode; onClose: () => void 
                   <button
                     type="button"
                     onClick={() => remove(row.id)}
-                    className="p-1.5 mt-px text-gray-400 hover:text-[#EC3338] shrink-0"
+                    className="p-1.5 mt-px text-gray-500 bg-gray-100 hover:bg-red-100 hover:text-[#EC3338] shrink-0"
                     aria-label={`Remove ${inv?.service ?? "investigation"}`}
                     title="Remove"
                   >
@@ -225,7 +228,7 @@ function ClaimForm({ code, onClose }: { code: ApprovedCode; onClose: () => void 
       </div>
 
       <DialogActions>
-        <button onClick={onClose} className="text-sm text-gray-500 px-3 py-2 hover:underline">
+        <button onClick={onClose} className="text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-2">
           Cancel
         </button>
         <Button variant="primary" onClick={submit} loading={saving}>

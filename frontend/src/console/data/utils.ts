@@ -28,6 +28,7 @@ const STATUS_TONE: Record<string, Tone> = {
   Approved: "success",
   Paid: "teal",
   Rejected: "danger",
+  Reconsideration: "orange",
   // enrollees
   Active: "success",
   Expiring: "orange",

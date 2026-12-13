@@ -16,7 +16,7 @@ const pageLabel = (id: string) => NAV_DEFS.find(([, screen]) => screen === id)?.
 function CloseRow({ onClose }: { onClose: () => void }) {
   return (
     <div className="flex justify-end mt-4 pt-3 border-t border-black/10">
-      <button onClick={onClose} className="text-sm text-[#5d7416] px-3 py-2 hover:underline">
+      <button onClick={onClose} className="text-sm font-semibold text-[#5d7416] bg-[#A8D235]/20 hover:bg-[#A8D235]/35 px-3 py-2">
         Close
       </button>
     </div>
@@ -188,7 +188,7 @@ export function FacilityInfoModal({ facility, onClose }: { facility: Facility | 
                     aria-pressed={view === v}
                     onClick={() => setView(v)}
                     className={`px-3.5 py-1.5 text-sm font-semibold border-r border-[#2E324D]/20 last:border-r-0 ${
-                      view === v ? "bg-[#2E324D] text-white" : "bg-white text-[#2E324D] hover:bg-black/5"
+                      view === v ? "bg-[#2E324D] text-white" : "bg-[#2E324D]/[0.07] text-[#2E324D] hover:bg-[#2E324D]/15"
                     }`}
                   >
                     {v === "requested" ? "Requested by it" : "Received by it"}{" "}

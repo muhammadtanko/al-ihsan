@@ -76,7 +76,7 @@ function AddFacilityDialog({ open, onClose }: { open: boolean; onClose: () => vo
         New facilities start as <strong>Pending</strong> affiliation until accredited.
       </p>
       <DialogActions>
-        <button onClick={onClose} className="text-sm text-gray-500 px-3 py-2 hover:underline">
+        <button onClick={onClose} className="text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-2">
           Cancel
         </button>
         <Button variant="primary" onClick={submit} loading={saving}>

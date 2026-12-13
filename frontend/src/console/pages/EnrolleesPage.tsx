@@ -24,7 +24,7 @@ function ViewButton({ onClick, label }: { onClick: () => void; label: string }) 
         onClick();
       }}
       aria-label={label}
-      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2E324D] border border-[#2E324D]/20 bg-white px-2.5 py-1.5 hover:bg-black/5 whitespace-nowrap"
+      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2E324D] border border-[#2E324D]/20 bg-[#2E324D]/[0.07] px-2.5 py-1.5 hover:bg-[#2E324D]/15 whitespace-nowrap"
     >
       <Eye size={13} /> View
     </button>
@@ -62,7 +62,7 @@ export default function EnrolleesPage() {
       (!planName || e.planName === planName) &&
       (!facilityName || e.facilityName === facilityName) &&
       (!expiry || daysToExpirySoon(e.expiresAt) !== null) &&
-      matches(search, [e.name, e.kad, e.enrollmentNumber, e.phone, e.email]),
+      matches(search, [e.name, e.kad, e.enrollmentNumber, e.phone, e.email, e.nin]),
   );
   const shownFilters = [
     filter !== "all" && filter,
@@ -100,7 +100,7 @@ export default function EnrolleesPage() {
                 type="button"
                 aria-pressed={filter === t.value}
                 onClick={() => setFilter(t.value)}
-                className={`px-3.5 py-1.5 text-sm font-semibold border-r border-[#2E324D]/20 last:border-r-0 ${filter === t.value ? "bg-[#2E324D] text-white" : "bg-white text-[#2E324D] hover:bg-black/5"
+                className={`px-3.5 py-1.5 text-sm font-semibold border-r border-[#2E324D]/20 last:border-r-0 ${filter === t.value ? "bg-[#2E324D] text-white" : "bg-[#2E324D]/[0.07] text-[#2E324D] hover:bg-[#2E324D]/15"
                   }`}
               >
                 {t.label} <span className="opacity-70 font-normal">{counts[t.value]}</span>
@@ -117,7 +117,7 @@ export default function EnrolleesPage() {
           <FilterSelect label="Plan" all="All plans" value={planName} onChange={setPlanName} options={distinct(enrollees.map((e) => e.planName))} />
           <FilterSelect label="Primary facility" all="All facilities" value={facilityName} onChange={setFacilityName} options={distinct(enrollees.map((e) => e.facilityName))} className="w-56" />
           <FilterSelect label="Expiry" all="Any" value={expiry} onChange={setExpiry} options={[{ value: "soon", label: "Within 2 months" }]} className="w-40" />
-          <SearchFilter value={search} onChange={setSearch} placeholder="Name, number, phone or email" />
+          <SearchFilter value={search} onChange={setSearch} placeholder="Name, number, phone, NIN or email" />
         </div>
 
         {expiringSoon > 0 && (

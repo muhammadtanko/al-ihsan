@@ -12,6 +12,12 @@ export const enrollmentSchema = z
       dateOfBirth: required("Date of birth"),
       gender: z.enum(["Male", "Female"]),
       maritalStatus: z.enum(["Single", "Married", "Divorced", "Widowed"]),
+      // Optional. When given it must be the 11-digit National Identification Number.
+      nin: z
+        .string()
+        .trim()
+        .optional()
+        .refine((v) => !v || /^\d{11}$/.test(v), "NIN must be 11 digits"),
     }),
     contact: z.object({
       email: z.string().trim().email("Enter a valid email address"),

@@ -1,17 +1,18 @@
-import type { CodeRequest, CodeRequestItem } from "@prisma/client";
+import type { CodeRequest, CodeRequestItem, CodeRequestNote, Prisma } from "@prisma/client";
 import { prisma } from "../connections/prisma.conn";
 import type { AuthUser } from "../middlewares/auth.middleware";
-import { approveRequestSchema, newRequestSchema, rejectRequestSchema } from "../models/request.model";
-import { badRequest, conflict, notFound } from "../utils/errors";
+import { approveRequestSchema, decideReconsiderationSchema, newRequestSchema, reconsiderRequestSchema, rejectRequestSchema } from "../models/request.model";
+import { badRequest, conflict, forbidden, notFound } from "../utils/errors";
 import { created, ok } from "../utils/http";
 import { nextSeq, pad } from "../utils/ids";
 import { lookupKads } from "../utils/enrollment-lookup";
 import { requestDto, requestItemDto } from "../utils/mappers";
 
-type RequestRow = CodeRequest & { items: CodeRequestItem[] };
+type RequestRow = CodeRequest & { items: (CodeRequestItem & { notes?: CodeRequestNote[] })[] };
 
-const include = { items: { orderBy: { position: "asc" as const } } };
+const include = { items: { orderBy: { position: "asc" as const }, include: { notes: { orderBy: { id: "asc" as const } } } } };
 const DEFAULT_REASON = "Not clinically justified against the enrollee plan.";
+const DEFAULT_REJECTION_AFTER_REVIEW = "Not justified, even with the additional clinical notes.";
 
 // Pre-authorisation: Pending -> Under Review -> Approved | Rejected,
 // plus whether the decision has been relayed to the facility.
@@ -60,6 +61,7 @@ class RequestController {
         kad: r.kad,
         phone: r.phone,
         dx: r.dx,
+        clinicalInvestigation: r.clinicalInvestigation,
         // What was approved on the code; rejected investigations are listed in `items`.
         proc: r.items.filter((i) => i.status === "Approved").map((i) => i.name).join(", ") || r.proc,
         items: r.items.map(requestItemDto),
@@ -108,6 +110,7 @@ class RequestController {
           kad: input.kad,
           phone: input.phone || "—",
           dx: input.dx,
+          clinicalInvestigation: input.clinicalInvestigation,
           proc: lines.map((l) => l.name).join(", "),
           items: { create: lines.map((l, i) => ({ id: `CR-${n}-IT-${i + 1}`, position: i, ...l })) },
           planId: plan.id,
@@ -194,6 +197,86 @@ class RequestController {
         data: { status: "Rejected", reason, reviewedBy: user.name, reviewedById: user.id, reviewedAt: new Date() },
         include,
       });
+    });
+    return ok(await this.one(updated));
+  }
+
+  // A facility asks for rejected investigations on a request it sent or receives to be looked at
+  // again, with more clinical notes. The request keeps its number — and its code, if it has one —
+  // so nothing new has to be requested.
+  async requestReconsideration(id: string, body: unknown, user: AuthUser) {
+    const input = reconsiderRequestSchema.parse(body);
+    const own = user.facilityId;
+    if (user.role !== "facility" || !own) throw forbidden("Only a facility can ask for a rejected investigation to be reconsidered");
+    const request = await prisma.codeRequest.findFirst({ where: { id, OR: [{ refFacilityId: own }, { recvFacilityId: own }] }, include });
+    if (!request) throw notFound("Code request not found");
+
+    const chosen = input.itemIds.map((itemId) => {
+      const item = request.items.find((i) => i.id === itemId);
+      if (!item) throw badRequest("One of those investigations isn't on this request");
+      if (item.final) throw conflict(`The rejection of "${item.name}" has been marked final and can't be sent back again`);
+      if (item.status === "Reconsideration") throw conflict(`"${item.name}" is already waiting to be reconsidered`);
+      if (item.status !== "Rejected") throw conflict(`"${item.name}" wasn't rejected, so there is nothing to reconsider`);
+      return item;
+    });
+    if (new Set(input.itemIds).size !== input.itemIds.length) throw badRequest("An investigation is listed twice");
+
+    const updated = await prisma.$transaction(async (tx) => {
+      for (const item of chosen) {
+        await tx.codeRequestItem.update({ where: { id: item.id }, data: { status: "Reconsideration", round: { increment: 1 } } });
+        await tx.codeRequestNote.create({ data: { itemId: item.id, kind: "Facility notes", text: input.notes, by: user.name, byId: user.id } });
+      }
+      return tx.codeRequest.findUniqueOrThrow({ where: { id }, include });
+    });
+    return ok(await this.one(updated));
+  }
+
+  // A medical officer (or administrator) decides the investigations that were sent back. Approving
+  // one on a request that had no code yet issues the code on that same request.
+  async decideReconsideration(id: string, body: unknown, user: AuthUser) {
+    const input = decideReconsiderationSchema.parse(body);
+    if (new Set(input.items.map((i) => i.id)).size !== input.items.length) throw badRequest("An investigation is listed twice");
+    const updated = await prisma.$transaction(async (tx) => {
+      const request = await tx.codeRequest.findUnique({ where: { id }, include });
+      if (!request) throw notFound("Code request not found");
+
+      for (const decision of input.items) {
+        const item = request.items.find((i) => i.id === decision.id);
+        if (!item) throw badRequest("One of those investigations isn't on this request");
+        if (item.status !== "Reconsideration") throw conflict(`"${item.name}" isn't waiting to be reconsidered`);
+        const approve = decision.decision === "approve";
+        await tx.codeRequestItem.update({
+          where: { id: item.id },
+          data: {
+            status: approve ? "Approved" : "Rejected",
+            reason: approve ? null : decision.comment || DEFAULT_REJECTION_AFTER_REVIEW,
+            final: approve ? false : !!decision.final,
+          },
+        });
+        const text = approve
+          ? `Approved${decision.comment ? `: ${decision.comment}` : ""}`
+          : `Rejected${decision.final ? " (final)" : ""}${decision.comment ? `: ${decision.comment}` : ""}`;
+        await tx.codeRequestNote.create({ data: { itemId: item.id, kind: "Reconsideration decision", text, by: user.name, byId: user.id } });
+      }
+
+      const items = await tx.codeRequestItem.findMany({ where: { requestId: id } });
+      const anyApproved = items.some((i) => i.status === "Approved");
+      const data: Prisma.CodeRequestUpdateInput = { sent: "Not sent" }; // the facility has to be told the outcome
+      if (anyApproved && !request.code) {
+        // Nothing was approved before, so there is no code yet: issue it now, on this request.
+        Object.assign(data, {
+          status: "Approved",
+          code: pad(await nextSeq("code", tx), 6),
+          reason: null,
+          reviewedBy: user.name,
+          reviewer: { connect: { id: user.id } },
+          reviewedAt: new Date(),
+        });
+      } else if (!anyApproved && !items.some((i) => i.status === "Reconsideration")) {
+        data.reason = items.map((i) => (i.reason ? `${i.name}: ${i.reason}` : i.name)).join("; ");
+      }
+      await tx.codeRequest.update({ where: { id }, data });
+      return tx.codeRequest.findUniqueOrThrow({ where: { id }, include });
     });
     return ok(await this.one(updated));
   }

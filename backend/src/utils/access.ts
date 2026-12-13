@@ -31,18 +31,24 @@ export const SCREENS = [
   "approved-claims",
   "audit",
   "activities",
+  "documents",
   "reports",
+  "payments",
+  "price-list",
 ] as const;
 export type ScreenId = (typeof SCREENS)[number];
 
 export const ROLE_SCREENS: Record<ConsoleRole, ScreenId[]> = {
-  administrator: [...SCREENS],
-  "desk-officer": ["requests", "enrollees"],
-  "medical-officer": ["queue", "claims"],
-  "hr-staff": ["activities"],
-  "finance-officer": [],
-  // Code requests (their own) and claims.
-  facility: ["requests", "facility-portal"],
+  // Administrators edit prices on their own page, so they don't need the read-only one.
+  administrator: SCREENS.filter((s) => s !== "price-list"),
+  // Every staff role can open Documents to read what is shared with them.
+  "desk-officer": ["requests", "enrollees", "documents"],
+  "medical-officer": ["queue", "claims", "documents"],
+  "hr-staff": ["activities", "documents"],
+  // Pays facilities, and checks what has been approved and what has been paid.
+  "finance-officer": ["transactions", "payments", "approved-claims", "documents"],
+  // Code requests (their own), claims, and the price list to read.
+  facility: ["requests", "facility-portal", "price-list"],
 };
 
 export const ROLE_LABEL: Record<ConsoleRole, string> = {

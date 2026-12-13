@@ -9,7 +9,7 @@ export const approvedClaimsQuerySchema = z
     facilityId: z.string().trim().min(1).optional(),
     status: z.enum(["Approved", "Paid"]).optional(),
     q: z.string().trim().max(100).optional(), // reference, enrollee, number, service or linked code
-    format: z.enum(["json", "csv"]).default("json"),
+    format: z.enum(["json", "csv", "pdf"]).default("json"),
   })
   .refine((q) => !q.from || !q.to || q.from < q.to, { message: "`from` must be before `to`", path: ["from"] });
 
@@ -23,7 +23,7 @@ export const facilitySummaryQuerySchema = z
     to: z.coerce.date().optional(),
     facilityId: z.string().trim().min(1).optional(),
     tz: z.coerce.number().int().min(-840).max(840).default(-60), // West Africa Time
-    format: z.enum(["json", "csv"]).default("json"),
+    format: z.enum(["json", "csv", "pdf"]).default("json"),
   })
   .refine((q) => !q.from || !q.to || q.from < q.to, { message: "`from` must be before `to`", path: ["from"] });
 
@@ -38,7 +38,7 @@ export const transactionsQuerySchema = z
     direction: z.enum(["incoming", "outgoing"]).optional(),
     status: z.enum(["Pending", "Confirmed", "Failed"]).optional(),
     q: z.string().trim().max(100).optional(), // reference, counterparty or claim
-    format: z.enum(["json", "csv"]).default("json"),
+    format: z.enum(["json", "csv", "pdf"]).default("json"),
   })
   .refine((q) => !q.from || !q.to || q.from < q.to, { message: "`from` must be before `to`", path: ["from"] });
 

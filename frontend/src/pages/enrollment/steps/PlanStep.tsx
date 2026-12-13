@@ -17,7 +17,7 @@ export function PlanStep({ value, onChange }: { value: PlanId | ""; onChange: (p
             key={plan.id}
             onClick={() => onChange(plan.id)}
             className={`text-left p-5 rounded-xl border-2 transition-all flex flex-col ${
-              value === plan.id ? "border-[#A8D235] bg-[#A8D235]/5 shadow-md" : "border-gray-200 hover:border-gray-300"
+              value === plan.id ? "border-[#A8D235] bg-[#A8D235]/5 shadow-md" : "border-gray-200 bg-gray-50 hover:border-gray-300"
             }`}
           >
             <h3 className="font-bold text-[#2E324D]">{plan.name}</h3>

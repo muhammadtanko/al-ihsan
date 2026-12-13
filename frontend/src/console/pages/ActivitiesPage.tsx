@@ -110,7 +110,7 @@ function NewActivityDialog({ open, onClose }: { open: boolean; onClose: () => vo
         />
       </div>
       <DialogActions>
-        <button onClick={onClose} disabled={create.isPending} className="text-sm text-gray-500 px-3 py-2 hover:underline disabled:opacity-50">
+        <button onClick={onClose} disabled={create.isPending} className="text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-2 disabled:opacity-50">
           Cancel
         </button>
         <Button variant="primary" onClick={submit} loading={create.isPending}>
@@ -185,12 +185,12 @@ function ActivityDetail({ activity: a, onClose }: { activity: Activity; onClose:
                 <button
                   type="button"
                   onClick={() => void http.download(`/activity/${a.id}/file/${f.id}`, f.name).catch(failed)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold border border-[#2E324D]/20 px-2 py-1 hover:bg-black/5"
+                  className="inline-flex items-center gap-1 text-xs font-semibold border border-[#2E324D]/20 bg-[#2E324D]/[0.07] px-2 py-1 hover:bg-[#2E324D]/15"
                 >
                   <Download size={12} /> Download
                 </button>
                 {canEdit && (
-                  <button type="button" onClick={() => drop(f.id, f.name)} className="p-1 text-gray-400 hover:text-[#EC3338]" aria-label={`Remove ${f.name}`}>
+                  <button type="button" onClick={() => drop(f.id, f.name)} className="p-1 text-gray-500 bg-gray-100 hover:bg-red-100 hover:text-[#EC3338]" aria-label={`Remove ${f.name}`}>
                     <Trash2 size={14} />
                   </button>
                 )}
@@ -229,7 +229,7 @@ function ActivityDetail({ activity: a, onClose }: { activity: Activity; onClose:
         <div className="mt-4 border border-black/10 p-3">
           <AttachmentPicker value={adding} onChange={setAdding} />
           <div className="flex justify-end gap-2 mt-3">
-            <button onClick={() => setAdding(null)} className="text-sm text-gray-500 px-3 py-1.5 hover:underline">
+            <button onClick={() => setAdding(null)} className="text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-1.5">
               Cancel
             </button>
             <Button variant="primary" onClick={upload} loading={addFiles.isPending}>
@@ -247,7 +247,7 @@ function ActivityDetail({ activity: a, onClose }: { activity: Activity; onClose:
         <div className="mt-3 border border-[#EC3338] bg-red-50 px-3 py-2 text-sm flex items-center justify-between gap-3 flex-wrap">
           <span>Delete this activity and all its files? This can&apos;t be undone.</span>
           <span className="flex gap-2">
-            <button onClick={() => setConfirming(false)} className="text-sm text-gray-600 px-2 hover:underline">
+            <button onClick={() => setConfirming(false)} className="text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-1.5">
               Keep it
             </button>
             <Button
@@ -262,7 +262,7 @@ function ActivityDetail({ activity: a, onClose }: { activity: Activity; onClose:
       )}
 
       <div className="flex justify-end items-center gap-2 mt-4 pt-3 border-t border-black/10">
-        <button onClick={onClose} className="text-sm text-gray-500 px-3 py-2 hover:underline mr-auto">
+        <button onClick={onClose} className="text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-2 mr-auto">
           Close
         </button>
         {isAdmin && !confirming && (

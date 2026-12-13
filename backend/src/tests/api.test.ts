@@ -75,7 +75,7 @@ describe("authentication", () => {
 
   it("logs in, returns effective screens and never the password hash", async () => {
     const { token, user } = await login("S.Bello@alihsan.example"); // email is case-insensitive
-    assert.deepEqual(user.screens, ["requests", "enrollees"]);
+    assert.deepEqual(user.screens, ["requests", "enrollees", "documents"]);
     assert.equal("passwordHash" in user, false);
     const me = await call("GET", "/auth/me", { token });
     assert.equal(me.body.payLoad.id, "ST-04");
@@ -235,7 +235,7 @@ describe("registering users from HR / Staff", () => {
     assert.equal(res.status, 201);
     assert.match(res.body.payLoad.id, /^ST-\d+$/);
     const { user } = await login("a.musa@alihsan.example", "Secret123");
-    assert.deepEqual(user.screens, ["queue", "claims"]);
+    assert.deepEqual(user.screens, ["queue", "claims", "documents"]);
   });
 
   it("rejects a duplicate email and a facility account without a facility", async () => {
@@ -270,11 +270,11 @@ describe("registering users from HR / Staff", () => {
     const admin = await login("k.suleiman@alihsan.example");
     const res = await call("POST", "/user", { token: admin.token, body: { email: "south@alihsan.example", role: "facility", facilityId: "F4", password: "Secret123" } });
     assert.equal(res.status, 201);
-    assert.deepEqual(res.body.payLoad.screens, ["requests", "facility-portal"]);
-    assert.deepEqual(res.body.payLoad.defaultScreens, ["requests", "facility-portal"]);
+    assert.deepEqual(res.body.payLoad.screens, ["requests", "facility-portal", "price-list"]);
+    assert.deepEqual(res.body.payLoad.defaultScreens, ["requests", "facility-portal", "price-list"]);
     assert.equal(res.body.payLoad.accessOverride, null); // it's the default, not a custom grant
     const south = await login("south@alihsan.example", "Secret123");
-    assert.deepEqual(south.user.screens, ["requests", "facility-portal"]);
+    assert.deepEqual(south.user.screens, ["requests", "facility-portal", "price-list"]);
   });
 });
 
@@ -1211,6 +1211,229 @@ describe("changing a password", () => {
   });
 });
 
+describe("staff documents", () => {
+  const PDF = Buffer.from("%PDF-1.4 staff handbook");
+  const upload = (token: string, fields: Record<string, string>, files: [Buffer | string, string, string?][] = [[PDF, "handbook.pdf", "application/pdf"]]) => {
+    const form = new FormData();
+    Object.entries(fields).forEach(([k, v]) => form.set(k, v));
+    files.forEach(([bytes, name, type]) => form.append("files", new Blob([bytes as any], { type: type ?? "application/octet-stream" }), name));
+    return call("POST", "/document", { token, form });
+  };
+  const ids = async (token: string) => ((await call("GET", "/document", { token })).body.payLoad as any[]).map((d) => d.id);
+  let everyone = "";
+  let selected = "";
+
+  // Earlier tests change who can open which page; start from each role's own pages.
+  before(async () => {
+    const admin = await login("k.suleiman@alihsan.example");
+    for (const id of ["ST-01", "ST-02", "ST-03", "ST-04", "ST-06", "ST-07"]) await call("DELETE", `/access/${id}`, { token: admin.token });
+  });
+
+  it("is uploaded by administrators and HR staff only, and a document for all staff reaches every staff login", async () => {
+    const hr = await login("f.adamu@alihsan.example");
+    const desk = await login("s.bello@alihsan.example");
+    const med = await login("m.hassan@alihsan.example");
+    assert.equal((await upload(desk.token, { title: "Nope" })).status, 403);
+    assert.equal((await upload(med.token, { title: "Nope" })).status, 403);
+
+    const made = await upload(hr.token, { title: "Staff handbook", category: "Policy", description: "Read this first", audience: "everyone" });
+    assert.equal(made.status, 201);
+    const d = made.body.payLoad;
+    everyone = d.id;
+    assert.match(d.id, /^DOC-\d+$/);
+    assert.deepEqual([d.category, d.audience, d.canManage, d.files[0].name], ["Policy", "everyone", true, "handbook.pdf"]);
+
+    for (const who of [desk, med, hr, await login("k.suleiman@alihsan.example")]) assert.ok((await ids(who.token)).includes(everyone));
+    const fac = await login("portal@alihsan.example");
+    assert.equal((await call("GET", "/document", { token: fac.token })).status, 403); // facility accounts don't have the page
+    assert.equal((await call("GET", "/document")).status, 401);
+  });
+
+  it("can be shared with selected people only, who alone can open it", async () => {
+    const hr = await login("f.adamu@alihsan.example");
+    const admin = await login("k.suleiman@alihsan.example");
+    const users = (await call("GET", "/user", { token: admin.token })).body.payLoad as any[];
+    const idOf = (email: string) => users.find((u) => u.email === email).id;
+    const bello = await login("s.bello@alihsan.example");
+    const adeyemi = await login("l.yusuf@alihsan.example");
+    const med = await login("m.hassan@alihsan.example");
+
+    const people = (await call("GET", "/document/people", { token: hr.token })).body.payLoad as any[];
+    assert.ok(people.length >= 6 && people.every((p) => p.role !== "facility"));
+    assert.equal((await call("GET", "/document/people", { token: bello.token })).status, 403);
+
+    const made = await upload(hr.token, { title: "Salary scale", category: "Contract", audience: "selected", recipientIds: JSON.stringify([idOf("s.bello@alihsan.example")]) },
+      [[PDF, "scale.pdf", "application/pdf"], ["a,b\n1,2", "scale.csv", "text/csv"]]);
+    assert.equal(made.status, 201);
+    selected = made.body.payLoad.id;
+    assert.equal(made.body.payLoad.files.length, 2);
+    assert.deepEqual(made.body.payLoad.recipients.map((r: any) => r.name), ["S. Bello"]);
+
+    assert.ok((await ids(bello.token)).includes(selected));
+    assert.ok(!(await ids(adeyemi.token)).includes(selected));
+    assert.ok(!(await ids(med.token)).includes(selected));
+    assert.ok((await ids(hr.token)).includes(selected)); // the uploader
+    assert.ok((await ids(admin.token)).includes(selected)); // administrators see everything
+
+    const fileId = made.body.payLoad.files[0].id;
+    const get = (token: string) => fetch(`${base}/api/v1/document/${selected}/file/${fileId}`, { headers: { Authorization: `Bearer ${token}` } });
+    const ok = await get(bello.token);
+    assert.equal(ok.status, 200);
+    assert.deepEqual(Buffer.from(await ok.arrayBuffer()), PDF);
+    assert.equal((await get(adeyemi.token)).status, 404); // not theirs: it doesn't even admit to existing
+    assert.equal((await fetch(`${base}/api/v1/document/${selected}/file/${fileId}`)).status, 401);
+    const log = (await call("GET", "/audit?action=document.download", { token: admin.token })).body.payLoad.rows as any[];
+    assert.ok(log.some((r) => r.entityId === selected && r.actorName === "S. Bello"));
+
+    // the list of people it is shared with is for those who manage it
+    assert.deepEqual(((await call("GET", "/document", { token: bello.token })).body.payLoad as any[]).find((d) => d.id === selected).recipients, []);
+  });
+
+  it("refuses bad uploads: disguised files, none, too many, no audience, facility accounts as recipients", async () => {
+    const hr = await login("f.adamu@alihsan.example");
+    assert.equal((await upload(hr.token, { title: "x" }, [["<script>alert(1)</script>", "evil.pdf", "application/pdf"]])).status, 400);
+    assert.equal((await upload(hr.token, { title: "x" }, [[Buffer.from([0x4d, 0x5a, 0, 0]), "tool.exe", "application/x-msdownload"]])).status, 400);
+    assert.equal((await upload(hr.token, { title: "x" }, [])).status, 400);
+    const six = Array.from({ length: 6 }, (_, i) => [PDF, `f${i}.pdf`, "application/pdf"] as [Buffer, string, string]);
+    assert.equal((await upload(hr.token, { title: "x" }, six)).status, 400);
+    assert.equal((await upload(hr.token, { title: "" })).status, 400);
+    assert.equal((await upload(hr.token, { title: "x", audience: "selected", recipientIds: "[]" })).status, 400);
+    const admin = await login("k.suleiman@alihsan.example");
+    const fac = ((await call("GET", "/user", { token: admin.token })).body.payLoad as any[]).find((u) => u.role === "facility");
+    assert.equal((await upload(hr.token, { title: "x", audience: "selected", recipientIds: JSON.stringify([fac.id]) })).status, 400);
+  });
+
+  it("can be re-shared or deleted by the uploader or an administrator, but not by a reader", async () => {
+    const hr = await login("f.adamu@alihsan.example");
+    const admin = await login("k.suleiman@alihsan.example");
+    const bello = await login("s.bello@alihsan.example");
+    const adeyemi = await login("l.yusuf@alihsan.example");
+
+    assert.equal((await call("PATCH", `/document/${selected}`, { token: bello.token, body: { audience: "everyone" } })).status, 403); // can read it, can't change it
+    assert.equal((await call("PATCH", `/document/${selected}`, { token: adeyemi.token, body: { title: "x" } })).status, 404); // can't even see it
+
+    const shared = await call("PATCH", `/document/${selected}`, { token: hr.token, body: { audience: "everyone", title: "Salary scale 2027" } });
+    assert.equal(shared.status, 200);
+    assert.deepEqual([shared.body.payLoad.title, shared.body.payLoad.audience, shared.body.payLoad.recipients], ["Salary scale 2027", "everyone", []]);
+    assert.ok((await ids(adeyemi.token)).includes(selected));
+
+    assert.equal((await call("PATCH", `/document/${selected}`, { token: admin.token, body: { audience: "selected", recipientIds: [] } })).status, 400);
+    const users = (await call("GET", "/user", { token: admin.token })).body.payLoad as any[];
+    const back = await call("PATCH", `/document/${selected}`, { token: admin.token, body: { audience: "selected", recipientIds: [users.find((u) => u.email === "m.hassan@alihsan.example").id] } });
+    assert.deepEqual(back.body.payLoad.recipients.map((r: any) => r.name), ["Dr. M. Hassan"]);
+    assert.ok(!(await ids(adeyemi.token)).includes(selected));
+
+    const csv = await (await fetch(`${base}/api/v1/export/documents`, { method: "POST", headers: { Authorization: `Bearer ${adeyemi.token}`, "Content-Type": "application/json" }, body: "{}" })).text();
+    assert.ok(csv.includes("Staff handbook") && !csv.includes("Salary scale")); // an export holds only what the person may see
+
+    assert.equal((await call("DELETE", `/document/${selected}`, { token: bello.token })).status, 404);
+    assert.equal((await call("DELETE", `/document/${selected}`, { token: hr.token })).status, 200);
+    assert.ok(!(await ids(admin.token)).includes(selected));
+    assert.equal((await call("DELETE", `/document/${everyone}`, { token: admin.token })).status, 200); // an administrator can remove anyone's
+  });
+});
+
+describe("collated payments to facilities", () => {
+  const PDF = Buffer.from("%PDF-1.4 transfer receipt");
+  const pay = (token: string, fields: Record<string, string>, proofs: [Buffer, string][] = []) => {
+    const form = new FormData();
+    Object.entries(fields).forEach(([k, v]) => form.set(k, v));
+    proofs.forEach(([bytes, name]) => form.append("proofs", new Blob([bytes as any], { type: "application/pdf" }), name));
+    return call("POST", "/payment", { token, form });
+  };
+  const approvedClaim = async (amountLine: string) => {
+    const fac = await login("portal@alihsan.example"); // Ummah Mamuda (F1)
+    const med = await login("m.hassan@alihsan.example");
+    const made = await call("POST", "/claim", { token: fac.token, body: { name: "Pay Test", kad: "KAD-PAY", linked: "000466", investigations: [{ investigationId: amountLine }] } });
+    assert.equal(made.status, 201);
+    const id = made.body.payLoad.id;
+    await call("POST", `/claim/${id}/start-review`, { token: med.token });
+    assert.equal((await call("POST", `/claim/${id}/approve`, { token: med.token })).status, 200);
+    return made.body.payLoad as { id: string; amount: number };
+  };
+
+  it("totals what each facility is owed, and only people with the Payments page see it", async () => {
+    const fin = await login("j.obi@alihsan.example");
+    assert.deepEqual(fin.user.screens, ["transactions", "approved-claims", "documents", "payments"]);
+    const [a, b, c] = [await approvedClaim("INV-7-1"), await approvedClaim("INV-7-2"), await approvedClaim("INV-5-3")];
+    const due = (await call("GET", "/payment/due", { token: fin.token })).body.payLoad;
+    const f1 = due.facilities.find((f: any) => f.facilityId === "F1");
+    assert.deepEqual(f1.claims.map((x: any) => x.id).slice(-3), [a.id, b.id, c.id]);
+    assert.equal(f1.amount, f1.claims.reduce((t: number, x: any) => t + x.amount, 0));
+    assert.equal(f1.claimCount, f1.claims.length);
+    assert.equal(due.totals.amount, due.facilities.reduce((t: number, f: any) => t + f.amount, 0));
+    assert.ok(due.facilities.every((f: any, i: number, all: any[]) => i === 0 || all[i - 1].amount >= f.amount)); // biggest first
+
+    const desk = await login("s.bello@alihsan.example");
+    assert.equal((await call("GET", "/payment/due", { token: desk.token })).status, 403);
+    const fac = await login("portal@alihsan.example");
+    assert.equal((await call("GET", "/payment/due", { token: fac.token })).status, 403);
+  });
+
+  it("pays the chosen claims in one payment, with one proof copied to each", async () => {
+    const fin = await login("j.obi@alihsan.example");
+    const admin = await login("k.suleiman@alihsan.example");
+    const before = (await call("GET", "/payment/due", { token: fin.token })).body.payLoad.facilities.find((f: any) => f.facilityId === "F1");
+    const [x, y] = before.claims.slice(-2); // the last two approved for F1
+    const total = x.amount + y.amount;
+    const fields = (over: Record<string, string> = {}) => ({ facilityId: "F1", claimIds: JSON.stringify([x.id, y.id]), expectedTotal: String(total), reference: "TRF-001", note: "Week 49", ...over });
+
+    assert.equal((await pay(fin.token, fields({ expectedTotal: String(total + 1) }))).status, 409); // amounts changed
+    assert.equal((await pay(fin.token, fields({ claimIds: JSON.stringify([x.id, "CL-3002"]) }))).status, 409); // another facility's
+    assert.equal((await pay(fin.token, fields({ claimIds: "[]" }))).status, 400);
+    const desk = await login("s.bello@alihsan.example");
+    assert.equal((await pay(desk.token, fields())).status, 403);
+
+    const made = await pay(fin.token, fields(), [[PDF, "receipt.pdf"]]);
+    assert.equal(made.status, 201);
+    const p = made.body.payLoad;
+    assert.match(p.id, /^PAY-\d+$/);
+    assert.deepEqual([p.amount, p.claimCount, p.reference, p.paidBy], [total, 2, "TRF-001", "J. Obi"]);
+
+    const claims = (await call("GET", "/claim", { token: admin.token })).body.payLoad as any[];
+    for (const id of [x.id, y.id]) {
+      const c = claims.find((k) => k.id === id);
+      assert.equal(c.status, "Paid");
+      assert.equal(c.docs.filter((d: any) => d.kind === "payment-proof").length, 1);
+    }
+    // each claim has its own copy of the proof, so removing one doesn't break the other
+    const proofOf = (id: string) => claims.find((k) => k.id === id).docs.find((d: any) => d.kind === "payment-proof").id;
+    assert.equal((await call("DELETE", `/claim/${x.id}/document/${proofOf(x.id)}`, { token: admin.token })).status, 200);
+    const left = await fetch(`${base}/api/v1/claim/${y.id}/document/${proofOf(y.id)}`, { headers: { Authorization: `Bearer ${admin.token}` } });
+    assert.equal(left.status, 200);
+
+    const ledger = (await call("GET", "/transaction", { token: fin.token })).body.payLoad as any[];
+    assert.equal(ledger.filter((t) => t.claimId === x.id || t.claimId === y.id).length, 2);
+    assert.equal((await pay(fin.token, fields())).status, 409); // already paid: can't be paid twice
+
+    const after = (await call("GET", "/payment/due", { token: fin.token })).body.payLoad.facilities.find((f: any) => f.facilityId === "F1");
+    assert.equal(after.amount, before.amount - total);
+    const history = (await call("GET", "/payment/history?facilityId=F1", { token: fin.token })).body.payLoad;
+    assert.deepEqual(history.rows[0].claimIds, [x.id, y.id].sort());
+    assert.equal(history.totals.amount, history.rows.reduce((t: number, r: any) => t + r.amount, 0));
+  });
+
+  it("records a single claim paid the old way as a payment too, and exports the reports", async () => {
+    const fin = await login("j.obi@alihsan.example");
+    const claim = await approvedClaim("INV-7-1");
+    const done = await call("POST", `/claim/${claim.id}/pay`, { token: fin.token });
+    assert.equal(done.status, 200);
+    const history = (await call("GET", "/payment/history", { token: fin.token })).body.payLoad.rows as any[];
+    assert.ok(history.some((r) => r.claimIds.length === 1 && r.claimIds[0] === claim.id && r.amount === claim.amount));
+
+    const post = (name: string) => fetch(`${base}/api/v1/export/${name}`, { method: "POST", headers: { Authorization: `Bearer ${fin.token}`, "Content-Type": "application/json" }, body: "{}" });
+    for (const name of ["payments-due", "payment-claims", "payments-made"]) assert.equal((await post(name)).status, 200, name);
+    const detail = (await (await post("payment-claims")).text()).split("\r\n");
+    assert.match(detail[0], /Facility total due \(NGN\)$/);
+    const made = await (await post("payments-made")).text();
+    assert.match(made.split("\r\n")[0], /^Payment,Paid on,Facility/);
+    assert.ok(made.includes("TRF-001"));
+    const desk = await login("s.bello@alihsan.example");
+    const denied = await fetch(`${base}/api/v1/export/payments-due`, { method: "POST", headers: { Authorization: `Bearer ${desk.token}`, "Content-Type": "application/json" }, body: "{}" });
+    assert.equal(denied.status, 403);
+  });
+});
+
 describe("data export and the facility summary", () => {
   const post = (url: string, token: string | null, body?: unknown) =>
     fetch(`${base}/api/v1${url}`, {
@@ -1272,6 +1495,57 @@ describe("data export and the facility summary", () => {
     const hr = await login("f.adamu@alihsan.example");
     assert.equal((await post("/export/access", hr.token)).status, 403);
     assert.ok((await get("/notification/deliveries")).every((d: any) => typeof d.id === "string"));
+  });
+
+  it("makes a PDF of any export as well as the CSV", async () => {
+    const admin = await login("k.suleiman@alihsan.example");
+    const isPdf = async (res: Response, name: RegExp) => {
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("content-type"), "application/pdf");
+      assert.match(res.headers.get("content-disposition") ?? "", name);
+      const bytes = Buffer.from(await res.arrayBuffer());
+      assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
+      assert.ok(bytes.length > 1500);
+      return bytes;
+    };
+    for (const name of ["requests", "claims", "enrollees", "facilities", "users", "activities", "investigations", "deliveries", "reviewers", "access", "payments-due", "payment-claims", "payments-made"]) {
+      await isPdf(await post(`/export/${name}?format=pdf`, admin.token), /\.pdf"$/);
+    }
+    // the same rows, narrowed, with the filters noted in the audit trail
+    await isPdf(await post("/export/requests?format=pdf", admin.token, { ids: ["CR-1017"], filters: "approved only" }), /requests.*\.pdf"$/);
+    const log = (await call("GET", "/audit?action=report.export", { token: admin.token })).body.payLoad.rows as any[];
+    assert.ok(log.some((r) => /as PDF/.test(r.summary) && /approved only/.test(r.summary)));
+
+    const get = (url: string) => fetch(`${base}/api/v1${url}`, { headers: { Authorization: `Bearer ${admin.token}` } });
+    await isPdf(await get("/report/approved-claims?format=pdf"), /approved-claims-all-time\.pdf"$/);
+    await isPdf(await get("/report/transactions?format=pdf&direction=incoming"), /transactions-incoming.*\.pdf"$/);
+    await isPdf(await get("/report/facility-summary?format=pdf"), /facility-monthly-summary-.*\.pdf"$/);
+    await isPdf(await get("/audit?format=pdf"), /audit-log.*\.pdf"$/);
+    assert.match((await (await get("/report/transactions?format=csv")).text()).split("\r\n")[0], /^Reference,Date/); // CSV unchanged
+
+    // access rules are the same as for the CSV
+    const desk = await login("s.bello@alihsan.example");
+    assert.equal((await post("/export/users?format=pdf", desk.token)).status, 403);
+    assert.equal((await post("/export/users?format=pdf", null)).status, 401);
+    assert.equal((await post("/export/nonsense?format=pdf", admin.token)).status, 404);
+    assert.equal((await fetch(`${base}/api/v1/audit?format=pdf`, { headers: { Authorization: `Bearer ${desk.token}` } })).status, 403);
+  });
+
+  it("refuses a PDF with too many rows, and copes with accents, naira and very long text", async () => {
+    const { buildTable } = await import("../utils/table-file");
+    const many = [["A", "B"], ...Array.from({ length: 5001 }, (_, i) => [`r${i}`, i])];
+    await assert.rejects(() => buildTable({ format: "pdf", base: "x", title: "T", lines: many, by: "t" }), /too many for a PDF/);
+    const odd = [
+      ["Name", "Note", "Amount (NGN)"],
+      ["Chukwuemeka \u00d3gb\u00fa \u2013 \u1ee4l\u1ecd", "\u20a65,000 \u2192 \u03b1\u03b2\u03b3 " + "long text ".repeat(120), 1234567],
+      [null as any, "", 0],
+      [],
+      ["Total (NGN)", 1234567],
+    ];
+    const built = await buildTable({ format: "pdf", base: "odd", title: "Odd characters", subtitle: "filters \u20a6", lines: odd, by: "A. User" });
+    assert.equal((built.body as Buffer).subarray(0, 5).toString(), "%PDF-");
+    const empty = await buildTable({ format: "pdf", base: "e", title: "Nothing", lines: [["A"]], by: "t" });
+    assert.equal((empty.body as Buffer).subarray(0, 5).toString(), "%PDF-");
   });
 
   it("only ever gives a facility account its own records", async () => {
@@ -1376,6 +1650,209 @@ describe("activities", () => {
     const admin = await login("k.suleiman@alihsan.example");
     assert.equal((await call("DELETE", `/activity/${id}`, { token: admin.token })).status, 200);
     assert.equal((await call("POST", `/activity/${id}/files`, { token: admin.token, form: form({}, [["images", PNG, "x.png"]]) })).status, 404);
+  });
+});
+
+describe("reconsideration of rejected investigations", () => {
+  const items = [{ investigationId: "INV-7-1" }, { investigationId: "INV-7-2" }, { investigationId: "INV-5-3" }];
+  const newRequest = async (count = 3) => {
+    const desk = await login("s.bello@alihsan.example");
+    const med = await login("m.hassan@alihsan.example");
+    const made = await call("POST", "/request", { token: desk.token, body: { name: "Appeal Test", kad: "KAD-APPEAL", dx: "Typhoid", planId: "P1", refId: "F3", recvId: "F1", items: items.slice(0, count) } });
+    assert.equal(made.status, 201);
+    const r = made.body.payLoad;
+    await call("POST", `/request/${r.id}/start-review`, { token: med.token });
+    return { r, med, desk };
+  };
+  const reconsider = (token: string, id: string, itemIds: string[], notes = "Persistent fever and a negative malaria test; the clinician needs this done.") =>
+    call("POST", `/request/${id}/reconsideration`, { token, body: { itemIds, notes } });
+  const decide = (token: string, id: string, decisions: unknown[]) => call("POST", `/request/${id}/reconsideration/decide`, { token, body: { items: decisions } });
+
+  it("lets a facility send a rejected investigation back with notes, keeping the same request and code", async () => {
+    const { r, med, desk } = await newRequest();
+    const [a, b, c] = r.items;
+    const done = await call("POST", `/request/${r.id}/approve`, {
+      token: med.token,
+      body: { items: [{ id: a.id, approved: true }, { id: b.id, approved: false, reason: "Not indicated" }, { id: c.id, approved: true }] },
+    });
+    const code = done.body.payLoad.code;
+    assert.match(code, /^\d{6}$/);
+
+    const fac = await login("portal@alihsan.example"); // Ummah Mamuda (F1) is the receiving facility
+    const north = await login("north@alihsan.example", "Secret123"); // an unrelated facility
+    assert.equal((await reconsider(fac.token, r.id, [b.id], "too short")).status, 400); // needs real notes
+    assert.equal((await reconsider(desk.token, r.id, [b.id])).status, 403); // facilities only
+    assert.equal((await reconsider(med.token, r.id, [b.id])).status, 403);
+    assert.equal((await reconsider(north.token, r.id, [b.id])).status, 404); // not theirs
+    assert.equal((await reconsider(fac.token, r.id, [a.id])).status, 409); // wasn't rejected
+    assert.equal((await reconsider(fac.token, r.id, ["CR-X-IT-9"])).status, 400);
+
+    const sent = await reconsider(fac.token, r.id, [b.id]);
+    assert.equal(sent.status, 200);
+    const item = sent.body.payLoad.items.find((i: any) => i.id === b.id);
+    assert.deepEqual([item.status, item.round, item.final], ["Reconsideration", 1, false]);
+    assert.equal(item.notes[0].kind, "Facility notes");
+    assert.equal(sent.body.payLoad.code, code); // the code stays
+    assert.equal((await reconsider(fac.token, r.id, [b.id])).status, 409); // already waiting
+
+    // not claimable until it is approved
+    const claim = (investigationId: string) => call("POST", "/claim", { token: fac.token, body: { name: "Appeal Test", kad: "KAD-APPEAL", linked: code, investigations: [{ investigationId }] } });
+    assert.equal((await claim("INV-7-2")).status, 400);
+
+    // it shows up for the medical officer; only they can decide
+    const dash = await call("GET", "/analytics/dashboard", { token: (await login("k.suleiman@alihsan.example")).token });
+    assert.ok(dash.body.payLoad.review.pendingRequests >= 1);
+    assert.equal((await decide(desk.token, r.id, [{ id: b.id, decision: "approve" }])).status, 403);
+    assert.equal((await decide(med.token, r.id, [{ id: a.id, decision: "approve" }])).status, 409); // not waiting
+    assert.equal((await decide(med.token, r.id, [{ id: "nope", decision: "approve" }])).status, 400);
+
+    await call("POST", `/request/${r.id}/sent`, { token: desk.token });
+    const approved = await decide(med.token, r.id, [{ id: b.id, decision: "approve", comment: "Justified by the notes" }]);
+    assert.equal(approved.status, 200);
+    const out = approved.body.payLoad;
+    assert.equal(out.code, code); // same code, no new request
+    assert.equal(out.sent, "Not sent"); // the facility has to be told again
+    const after = out.items.find((i: any) => i.id === b.id);
+    assert.deepEqual([after.status, after.reason, after.round], ["Approved", null, 1]);
+    assert.deepEqual(after.notes.map((n: any) => n.kind), ["Facility notes", "Reconsideration decision"]);
+    assert.match(after.notes[1].text, /^Approved: Justified/);
+    assert.equal((await claim("INV-7-2")).status, 201); // now it can be claimed
+  });
+
+  it("can be sent back again and again, until a medical officer marks the rejection final", async () => {
+    const { r, med } = await newRequest(2);
+    const [a, b] = r.items;
+    await call("POST", `/request/${r.id}/approve`, { token: med.token, body: { items: [{ id: a.id, approved: true }, { id: b.id, approved: false }] } });
+    const fac = await login("portal@alihsan.example");
+
+    assert.equal((await reconsider(fac.token, r.id, [b.id], "First set of extra notes on the case.")).status, 200);
+    const again = await decide(med.token, r.id, [{ id: b.id, decision: "reject", comment: "Still not enough" }]);
+    let item = again.body.payLoad.items.find((i: any) => i.id === b.id);
+    assert.deepEqual([item.status, item.final, item.reason], ["Rejected", false, "Still not enough"]);
+
+    assert.equal((await reconsider(fac.token, r.id, [b.id], "Second set, with the new lab result attached.")).status, 200); // as often as they like
+    const last = await decide(med.token, r.id, [{ id: b.id, decision: "reject", final: true, comment: "Final: not covered" }]);
+    item = last.body.payLoad.items.find((i: any) => i.id === b.id);
+    assert.deepEqual([item.status, item.final, item.round], ["Rejected", true, 2]);
+    assert.equal(item.notes.length, 4);
+    const blocked = await reconsider(fac.token, r.id, [b.id], "Third attempt with more notes.");
+    assert.equal(blocked.status, 409);
+    assert.match(blocked.body.message!, /final/);
+  });
+
+  it("reopens a fully rejected request, and issues the code on that same request if something is approved", async () => {
+    const { r, med } = await newRequest(2);
+    await call("POST", `/request/${r.id}/reject`, { token: med.token, body: { reason: "Not justified" } });
+    const rejected = ((await call("GET", "/request", { token: med.token })).body.payLoad as any[]).find((x) => x.id === r.id);
+    assert.deepEqual([rejected.status, rejected.code], ["Rejected", null]);
+
+    const fac = await login("portal@alihsan.example");
+    const both = r.items.map((i: any) => i.id);
+    assert.equal((await reconsider(fac.token, r.id, both, "Examined again today; findings support both tests.")).status, 200);
+    const issued = await decide(med.token, r.id, [{ id: both[0], decision: "approve" }, { id: both[1], decision: "reject", comment: "Not needed" }]);
+    const out = issued.body.payLoad;
+    assert.deepEqual([out.status, out.reviewedBy], ["Approved", "Dr. M. Hassan"]);
+    assert.match(out.code, /^\d{6}$/);
+    assert.deepEqual(out.items.map((i: any) => i.status), ["Approved", "Rejected"]);
+    assert.equal(out.reason, null);
+    // the facility can now see and claim against the code, with only the approved investigation
+    const codes = (await call("GET", "/request/codes", { token: fac.token })).body.payLoad as any[];
+    assert.equal(codes.find((c) => c.id === r.id).items.filter((i: any) => i.status === "Approved").length, 1);
+
+    // everything rejected again: no code, still rejected, the reasons are put together
+    const second = await newRequest(1);
+    await call("POST", `/request/${second.r.id}/reject`, { token: second.med.token, body: {} });
+    await reconsider(fac.token, second.r.id, [second.r.items[0].id], "Some more notes about the findings.");
+    const again = await decide(second.med.token, second.r.id, [{ id: second.r.items[0].id, decision: "reject" }]);
+    assert.deepEqual([again.body.payLoad.status, again.body.payLoad.code], ["Rejected", null]);
+    assert.match(again.body.payLoad.reason, /Not justified, even with the additional clinical notes/);
+
+    const csv = await (await fetch(`${base}/api/v1/export/requests`, { method: "POST", headers: { Authorization: `Bearer ${med.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ ids: [r.id] }) })).text();
+    assert.match(csv.split("\r\n")[0], /Rejected,Sent back for reconsideration,Referring facility/);
+    assert.ok(csv.includes("sent back 1x"));
+  });
+});
+
+describe("clinical investigation on a request", () => {
+  const body = (extra: Record<string, unknown> = {}) => ({ name: "Clin Test", kad: "KAD-CLIN", dx: "Suspected typhoid", planId: "P1", refId: "F3", recvId: "F1", items: [{ investigationId: "INV-7-1" }], ...extra });
+
+  it("is saved with the request, optional, and carried through lists, codes and exports", async () => {
+    const desk = await login("s.bello@alihsan.example");
+    const med = await login("m.hassan@alihsan.example");
+    const text = "Temp 39.2C for 5 days; malaria test negative; abdominal tenderness.";
+    const withIt = await call("POST", "/request", { token: desk.token, body: body({ clinicalInvestigation: `  ${text}  ` }) });
+    assert.equal(withIt.status, 201);
+    assert.equal(withIt.body.payLoad.clinicalInvestigation, text); // trimmed
+    const without = await call("POST", "/request", { token: desk.token, body: body({ clinicalInvestigation: "   " }) });
+    assert.equal(without.status, 201);
+    assert.equal(without.body.payLoad.clinicalInvestigation, null);
+    assert.equal((await call("POST", "/request", { token: desk.token, body: body({ clinicalInvestigation: "x".repeat(2001) }) })).status, 400);
+
+    const list = (await call("GET", "/request", { token: med.token })).body.payLoad as any[];
+    assert.equal(list.find((r) => r.id === withIt.body.payLoad.id).clinicalInvestigation, text);
+    assert.equal(list.find((r) => r.id === "CR-1017").clinicalInvestigation !== null, true); // the demo requests have one
+
+    const id = withIt.body.payLoad.id;
+    await call("POST", `/request/${id}/start-review`, { token: med.token });
+    await call("POST", `/request/${id}/approve`, { token: med.token });
+    const fac = await login("portal@alihsan.example");
+    const mine = ((await call("GET", "/request/codes", { token: fac.token })).body.payLoad as any[]).find((c) => c.id === id);
+    assert.equal(mine.clinicalInvestigation, text);
+    const decided = ((await call("GET", "/facility/F1/codes", { token: (await login("k.suleiman@alihsan.example")).token })).body.payLoad.received.items as any[]).find((r) => r.id === id);
+    assert.equal(decided.clinicalInvestigation, text);
+
+    const csv = await (await fetch(`${base}/api/v1/export/requests`, { method: "POST", headers: { Authorization: `Bearer ${med.token}`, "Content-Type": "application/json" }, body: JSON.stringify({ ids: [id] }) })).text();
+    const [header, row] = csv.split("\r\n");
+    assert.match(header, /Diagnosis,Clinical investigation,Requested/);
+    assert.ok(row.includes(text));
+  });
+});
+
+describe("NIN on self-enrollment", () => {
+  const withNin = (nin?: string) => validEnrollment({ personal: { ...validEnrollment().personal, firstName: "Nin", nin } });
+
+  it("is optional, must be 11 digits when given, and shows to staff who can see enrollees", async () => {
+    const admin = await login("k.suleiman@alihsan.example");
+    const given = await call("POST", "/public/enrollment", { body: withNin("12345678901") });
+    assert.equal(given.status, 201);
+    const blank = await call("POST", "/public/enrollment", { body: withNin("") });
+    assert.equal(blank.status, 201);
+    const none = await call("POST", "/public/enrollment", { body: withNin(undefined) });
+    assert.equal(none.status, 201);
+    for (const bad of ["123", "1234567890A", "123456789012", "1234 5678 901"]) {
+      assert.equal((await call("POST", "/public/enrollment", { body: withNin(bad) })).status, 400, bad);
+    }
+
+    const list = (await call("GET", "/enrollee", { token: admin.token })).body.payLoad as any[];
+    assert.equal(list.find((e) => e.id === given.body.payLoad.enrollmentNumber).nin, "12345678901");
+    assert.equal(list.find((e) => e.id === blank.body.payLoad.enrollmentNumber).nin, null);
+    assert.ok(!JSON.stringify(given.body).includes("12345678901")); // not echoed back to the public page
+
+    const csv = await (await fetch(`${base}/api/v1/export/enrollees`, { method: "POST", headers: { Authorization: `Bearer ${admin.token}`, "Content-Type": "application/json" }, body: "{}" })).text();
+    assert.match(csv, /Marital status,NIN,Phone/);
+    assert.ok(csv.includes("12345678901"));
+    const audit = await call("GET", "/audit?action=enrollment.create", { token: admin.token });
+    assert.ok(!JSON.stringify(audit.body).includes("12345678901")); // never written to the audit log
+  });
+});
+
+describe("the price list for facilities", () => {
+  it("lets a facility read approved prices only, and never change them", async () => {
+    const fac = await login("portal@alihsan.example");
+    assert.ok(fac.user.screens.includes("price-list"));
+    assert.ok(!fac.user.screens.includes("investigation-prices"));
+    const list = (await call("GET", "/investigation", { token: fac.token })).body.payLoad as any[];
+    assert.ok(list.length > 0 && list.every((i) => i.approved > 0 && i.baseline === null));
+    assert.equal((await call("PUT", `/investigation/${list[0].id}`, { token: fac.token, body: { approved: 1 } })).status, 403);
+
+    const admin = await login("k.suleiman@alihsan.example");
+    const full = (await call("GET", "/investigation", { token: admin.token })).body.payLoad as any[];
+    assert.ok(full.every((i) => typeof i.baseline === "number"));
+    assert.ok(!admin.user.screens.includes("price-list"));
+
+    const post = (token: string) => fetch(`${base}/api/v1/export/investigations`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: "{}" });
+    assert.match((await (await post(fac.token)).text()).split("\r\n")[0], /Service,Approved price \(NGN\)$/);
+    assert.match((await (await post(admin.token)).text()).split("\r\n")[0], /Baseline price/);
   });
 });
 

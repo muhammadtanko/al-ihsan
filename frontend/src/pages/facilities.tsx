@@ -159,7 +159,7 @@ const FacilitiesPage = () => {
             {hasFilters && (
               <button
                 onClick={clearFilters}
-                className="flex items-center gap-1 text-sm text-[#EC3338] hover:underline"
+                className="flex items-center gap-1 text-sm font-semibold text-[#EC3338] bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-lg"
               >
                 <X size={16} /> Clear all
               </button>
@@ -300,7 +300,7 @@ const FacilitiesPage = () => {
             <button
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={page <= 1}
-              className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-medium disabled:opacity-40 hover:bg-gray-100"
+              className="px-4 py-2 rounded-lg border border-gray-300 bg-gray-100 text-sm font-medium disabled:opacity-40 hover:bg-gray-200"
             >
               Previous
             </button>
@@ -312,7 +312,7 @@ const FacilitiesPage = () => {
                 setPage((p) => Math.min(pagination.totalPages, p + 1))
               }
               disabled={page >= pagination.totalPages}
-              className="px-4 py-2 rounded-lg border border-gray-300 text-sm font-medium disabled:opacity-40 hover:bg-gray-100"
+              className="px-4 py-2 rounded-lg border border-gray-300 bg-gray-100 text-sm font-medium disabled:opacity-40 hover:bg-gray-200"
             >
               Next
             </button>

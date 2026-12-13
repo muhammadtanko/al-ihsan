@@ -37,7 +37,7 @@ class AnalyticsController {
     const now = Date.now();
     const [enrollees, requests, claims] = await Promise.all([
       prisma.enrollee.findMany({ include: { plan: true, healthPlan: true } }),
-      prisma.codeRequest.findMany({ select: { status: true } }),
+      prisma.codeRequest.findMany({ select: { status: true, items: { select: { status: true } } } }),
       prisma.claim.findMany({ select: { status: true, amount: true } }),
     ]);
 
@@ -60,7 +60,7 @@ class AnalyticsController {
       .map(([plan, n]) => ({ plan, count: n }))
       .sort((a, b) => b.count - a.count);
 
-    const pendingRequests = requests.filter((r) => r.status === "Pending" || r.status === "Under Review").length;
+    const pendingRequests = requests.filter((r) => r.status === "Pending" || r.status === "Under Review" || r.items.some((i) => i.status === "Reconsideration")).length;
     const pendingClaims = claims.filter((c) => c.status === "Submitted" || c.status === "Under Review").length;
     const approved = requests.filter((r) => r.status === "Approved").length;
     const rejected = requests.filter((r) => r.status === "Rejected").length;

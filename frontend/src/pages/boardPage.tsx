@@ -186,7 +186,7 @@ const AlIhsanBoardPage = () => {
                   <p className="text-gray-600 text-sm line-clamp-3 mb-4">
                     {member.bio}
                   </p>
-                  <button className="text-[#2E324D] font-semibold hover:text-[#A8D235] transition-colors flex items-center gap-2">
+                  <button className="text-[#2E324D] font-semibold bg-[#A8D235]/20 hover:bg-[#A8D235]/40 px-4 py-2 rounded-lg transition-colors flex items-center gap-2">
                     View Full Profile →
                   </button>
                 </div>

@@ -42,7 +42,7 @@ const Caption = ({ children }: { children: string }) => (
 );
 
 export function PeriodFilter({ period, label = "Period" }: { period: ReturnType<typeof usePeriod>; label?: string }) {
-  const arrow = "p-2 border border-[#2E324D]/20 bg-white hover:bg-black/5 disabled:opacity-40 disabled:hover:bg-white";
+  const arrow = "p-2 border border-[#2E324D]/20 bg-[#2E324D]/[0.07] hover:bg-[#2E324D]/15 disabled:opacity-40 disabled:hover:bg-[#2E324D]/[0.07]";
   return (
     <div className="flex flex-wrap items-end gap-2">
       <div>
@@ -55,7 +55,7 @@ export function PeriodFilter({ period, label = "Period" }: { period: ReturnType<
               aria-pressed={period.mode === m.value}
               onClick={() => period.setMode(m.value)}
               className={`px-3 py-1.5 text-sm font-semibold border-r border-[#2E324D]/20 last:border-r-0 ${
-                period.mode === m.value ? "bg-[#2E324D] text-white" : "bg-white text-[#2E324D] hover:bg-black/5"
+                period.mode === m.value ? "bg-[#2E324D] text-white" : "bg-[#2E324D]/[0.07] text-[#2E324D] hover:bg-[#2E324D]/15"
               }`}
             >
               {m.label}

@@ -45,7 +45,7 @@ export function PhotoPicker({ file, onChange }: { file: File | null; onChange: (
             <button
               type="button"
               onClick={() => input.current?.click()}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-lg border border-gray-300 text-sm font-semibold text-[#2E324D] hover:bg-gray-50"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-lg border border-gray-300 bg-gray-100 text-sm font-semibold text-[#2E324D] hover:bg-gray-200"
             >
               <Camera size={16} /> {file ? "Change photo" : "Upload photo"}
             </button>
@@ -53,7 +53,7 @@ export function PhotoPicker({ file, onChange }: { file: File | null; onChange: (
               <button
                 type="button"
                 onClick={() => onChange(null)}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold text-[#EC3338] hover:bg-red-50"
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-semibold text-[#EC3338] bg-red-50 hover:bg-red-100"
               >
                 <Trash2 size={15} /> Remove
               </button>

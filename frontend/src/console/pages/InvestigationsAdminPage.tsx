@@ -37,7 +37,7 @@ function EditInvestigationForm({ investigation, onClose }: { investigation: Inve
   const [draft, setDraft] = useState({
     service: investigation.service,
     category: investigation.category,
-    baseline: String(investigation.baseline),
+    baseline: String(investigation.baseline ?? 0),
     approved: String(investigation.approved),
   });
 
@@ -94,7 +94,7 @@ function EditInvestigationForm({ investigation, onClose }: { investigation: Inve
         </div>
       </div>
       <DialogActions>
-        <button onClick={onClose} className="text-sm text-gray-500 px-3 py-2 hover:underline">
+        <button onClick={onClose} className="text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-2">
           Cancel
         </button>
         <Button variant="primary" onClick={save}>
@@ -186,7 +186,7 @@ export default function InvestigationsAdminPage() {
                       <Td mono>{inv.id}</Td>
                       <Td className="font-medium">{inv.service}</Td>
                       <Td right className="text-gray-500">
-                        {fmtN(inv.baseline)}
+                        {fmtN(inv.baseline ?? 0)}
                       </Td>
                       <Td right className="font-semibold">
                         {fmtN(inv.approved)}
@@ -195,7 +195,7 @@ export default function InvestigationsAdminPage() {
                         <button
                           type="button"
                           onClick={() => setEditing(inv)}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#5d7416] hover:underline"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#5d7416] font-semibold bg-[#A8D235]/20 hover:bg-[#A8D235]/35 px-2 py-0.5"
                         >
                           <Pencil size={13} /> Edit
                         </button>

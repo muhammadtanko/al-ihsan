@@ -2,9 +2,9 @@ import express, { Router } from "express";
 import { z } from "zod";
 import { authenticate } from "../middlewares/auth.middleware";
 import { recordAudit } from "../utils/audit";
-import { toCsv } from "../utils/csv";
 import { forbidden, notFound } from "../utils/errors";
 import { DATASETS } from "../utils/export-datasets";
+import { buildTable, formatOf, sendBuilt } from "../utils/table-file";
 
 const bodySchema = z.object({
   // The records to include, in this order — what the page is showing. Left out: everything.
@@ -31,17 +31,24 @@ export default () => {
       const sheet = await dataset.build(req.user!, params ?? {});
       const byId = new Map(sheet.rows.map((r) => [r.id, r]));
       const rows = ids ? ids.flatMap((id) => byId.get(id) ?? []) : sheet.rows;
-      const filename = `${dataset.label}-${new Date().toISOString().slice(0, 10)}.csv`;
+      const format = formatOf(req.query.format);
+      const built = await buildTable({
+        format,
+        base: `${dataset.label}-${new Date().toISOString().slice(0, 10)}`,
+        title: dataset.title,
+        subtitle: filters || undefined,
+        lines: [sheet.header, ...rows.map((r) => r.cells)],
+        columns: dataset.pdfColumns,
+        by: req.user!.name,
+      });
 
       await recordAudit(req, {
         action: "report.export",
         entityType: "report",
-        summary: `Exported ${rows.length} ${rows.length === 1 ? "row" : "rows"} of ${dataset.label.replace(/-/g, " ")}${filters ? ` (${filters})` : ""}`,
-        metadata: { dataset: name, rows: rows.length, filters: filters ?? null },
+        summary: `Exported ${rows.length} ${rows.length === 1 ? "row" : "rows"} of ${dataset.label.replace(/-/g, " ")} as ${format.toUpperCase()}${filters ? ` (${filters})` : ""}`,
+        metadata: { dataset: name, rows: rows.length, filters: filters ?? null, format },
       });
-      res.setHeader("Content-Type", "text/csv; charset=utf-8");
-      res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-      res.send(toCsv([sheet.header, ...rows.map((r) => r.cells)]));
+      sendBuilt(res, built);
     } catch (err) {
       next(err);
     }

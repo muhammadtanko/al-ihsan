@@ -42,6 +42,7 @@ export function ReviewStep({ form }: { form: EnrollmentFormState }) {
         <Row label="Date of Birth" value={personal.dateOfBirth} />
         <Row label="Gender" value={personal.gender} />
         <Row label="Marital Status" value={personal.maritalStatus} />
+        <Row label="NIN" value={personal.nin || "Not provided"} />
       </Section>
 
       <Section title="Contact">

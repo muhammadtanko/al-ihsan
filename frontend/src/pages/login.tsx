@@ -116,7 +116,7 @@ const LoginPage = () => {
                   type="button"
                   disabled={loading}
                   onClick={() => void signIn(u.email, DEMO_PASSWORD)}
-                  className="flex items-center justify-between gap-3 py-2.5 text-left hover:bg-white/5 px-2 -mx-2 rounded disabled:opacity-60"
+                  className="flex items-center justify-between gap-3 py-2.5 text-left bg-white/5 hover:bg-white/10 px-2 -mx-2 rounded disabled:opacity-60"
                 >
                   <div className="min-w-0">
                     <div className="text-sm font-medium truncate">{u.name}</div>

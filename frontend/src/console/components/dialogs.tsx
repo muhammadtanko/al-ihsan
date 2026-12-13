@@ -10,6 +10,7 @@ import type { ClaimDocument } from "../types";
 import { Button, DialogActions, DialogTitle, FieldLabel, Modal, Panel, Tag } from "./blueprint";
 import { EnrolleePhoto } from "./EnrolleePhoto";
 import { RequestItems } from "./RequestItems";
+import { ReconsiderDialog } from "./ReconsiderDialog";
 
 async function copyText(text: string, toast: (msg: string) => void) {
   try {
@@ -33,6 +34,7 @@ export function RequestDetailModal({
 }) {
   const { requestView, markSent } = useConsoleData();
   const { user } = useConsoleAuth();
+  const [reconsidering, setReconsidering] = useState(false);
   const { toast } = useToast();
   const rd = requestId ? requestView(requestId) : null;
 
@@ -60,13 +62,33 @@ export function RequestDetailModal({
               <div className="font-medium">{rd.planName}</div>
               <div className="text-xs text-gray-500">{rd.partner}</div>
             </div>
-            <div>
+            <div className="col-span-2">
               <FieldLabel>Diagnosis</FieldLabel>
               <div>{rd.dx}</div>
             </div>
             <div className="col-span-2">
+              <FieldLabel>Clinical investigation</FieldLabel>
+              {rd.clinicalInvestigation ? (
+                <div className="whitespace-pre-line">{rd.clinicalInvestigation}</div>
+              ) : (
+                <div className="text-gray-400">None given</div>
+              )}
+            </div>
+            <div className="col-span-2">
               <FieldLabel>Investigations / procedures{rd.partial ? ` — ${rd.partial}` : ""}</FieldLabel>
               <RequestItems items={rd.items} />
+              {rd.reconsidering && (
+                <p className="text-[11px] text-orange-800 mt-1.5">Sent back for reconsideration. A medical officer will look at it again.</p>
+              )}
+              {rd.canAskReconsideration && (
+                <button
+                  type="button"
+                  onClick={() => setReconsidering(true)}
+                  className="mt-2 text-xs font-semibold text-[#5d7416] border border-[#A8D235] bg-[#A8D235]/10 hover:bg-[#A8D235]/25 px-3 py-1.5"
+                >
+                  Not satisfied with a rejection? Add clinical notes and ask for reconsideration
+                </button>
+              )}
             </div>
             <div className="col-span-2">
               <FieldLabel>Route</FieldLabel>
@@ -92,7 +114,7 @@ export function RequestDetailModal({
                   <Tag tone={statusTone(rd.sent)}>{rd.sent}</Tag>
                   <button
                     onClick={() => copyText(rd.response!, toast)}
-                    className="inline-flex items-center gap-1 text-xs font-semibold border border-[#2E324D]/20 px-2 py-1 hover:bg-black/5"
+                    className="inline-flex items-center gap-1 text-xs font-semibold border border-[#2E324D]/20 bg-[#2E324D]/[0.07] px-2 py-1 hover:bg-[#2E324D]/15"
                   >
                     <Copy size={12} /> Copy
                   </button>
@@ -120,11 +142,12 @@ export function RequestDetailModal({
             )}
           </div>
 
+          {reconsidering && <ReconsiderDialog requestId={rd.id} items={rd.items} onClose={() => setReconsidering(false)} />}
           <DialogActions>
-            <button onClick={onClose} className="text-sm text-[#5d7416] px-3 py-2 hover:underline">
+            <button onClick={onClose} className="text-sm font-semibold text-[#5d7416] bg-[#A8D235]/20 hover:bg-[#A8D235]/35 px-3 py-2">
               Close
             </button>
-            {canReview && (rd.status === "Pending" || rd.status === "Under Review") && onOpenInQueue && (
+            {canReview && (rd.status === "Pending" || rd.status === "Under Review" || rd.reconsidering) && onOpenInQueue && (
               <button
                 onClick={() => onOpenInQueue(rd.id)}
                 className="relative bg-blue-600 text-white border border-blue-600 px-3.5 py-2 text-sm font-semibold hover:bg-blue-700"
@@ -173,7 +196,7 @@ function DocRow({
             onClick={() =>
               http.download(`/claim/${claimId}/document/${doc.id}`, doc.file).catch((err) => toast(errorMessage(err)))
             }
-            className="inline-flex items-center gap-1.5 font-mono text-xs text-[#5d7416] hover:underline text-left max-w-full"
+            className="inline-flex items-center gap-1.5 font-mono text-xs text-[#5d7416] font-semibold bg-[#A8D235]/20 hover:bg-[#A8D235]/35 px-2 py-0.5 text-left max-w-full"
           >
             <Download size={12} className="shrink-0" /> <span className="truncate">{doc.file}</span>
           </button>
@@ -191,7 +214,7 @@ function DocRow({
         <button
           type="button"
           onClick={onRemove}
-          className="p-1 text-gray-400 hover:text-[#EC3338] shrink-0"
+          className="p-1 text-gray-500 bg-gray-100 hover:bg-red-100 hover:text-[#EC3338] shrink-0"
           aria-label={`Remove ${doc.file}`}
           title="Remove this proof"
         >
@@ -378,7 +401,7 @@ export function ClaimDetailModal({
           </div>
 
           <div className="flex justify-end items-center gap-2 mt-4 pt-3 border-t border-black/10 flex-wrap">
-            <button onClick={onClose} className="text-sm text-gray-500 px-3 py-2 hover:underline mr-auto">
+            <button onClick={onClose} className="text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-2 mr-auto">
               Close
             </button>
             {canReview && (cd.status === "Submitted" || cd.status === "Under Review") && onOpenInQueue && (
@@ -472,11 +495,14 @@ export function EnrolleeDetailModal({ enrolleeId, onClose }: { enrolleeId: strin
             </div>
           )}
 
-          {(e.dateOfBirth || e.gender || e.maritalStatus) && (
+          {(e.dateOfBirth || e.gender || e.maritalStatus || e.nin) && (
             <Section title="Personal">
               <Info label="Date of birth">{e.dateOfBirth ? fmtDay(e.dateOfBirth) : null}</Info>
               <Info label="Gender">{e.gender}</Info>
               <Info label="Marital status">{e.maritalStatus}</Info>
+              {web && (
+                <Info label="NIN">{e.nin ? <span className="font-mono">{e.nin}</span> : <span className="text-gray-400">Not provided</span>}</Info>
+              )}
             </Section>
           )}
 
@@ -562,7 +588,7 @@ export function EnrolleeDetailModal({ enrolleeId, onClose }: { enrolleeId: strin
           )}
 
           <DialogActions>
-            <button onClick={onClose} className="text-sm text-[#5d7416] px-3 py-2 hover:underline">
+            <button onClick={onClose} className="text-sm font-semibold text-[#5d7416] bg-[#A8D235]/20 hover:bg-[#A8D235]/35 px-3 py-2">
               Close
             </button>
           </DialogActions>

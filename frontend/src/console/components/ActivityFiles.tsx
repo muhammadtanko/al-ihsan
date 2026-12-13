@@ -42,7 +42,7 @@ export function AttachmentPicker({ value, onChange }: { value: Attachments; onCh
   };
   const remove = (kind: keyof Attachments, file: File) => onChange({ ...value, [kind]: value[kind].filter((f) => f !== file) });
 
-  const button = "inline-flex items-center gap-1.5 text-sm font-semibold text-[#2E324D] border border-[#2E324D]/20 px-3 py-1.5 hover:bg-black/5";
+  const button = "inline-flex items-center gap-1.5 text-sm font-semibold text-[#2E324D] border border-[#2E324D]/20 bg-[#2E324D]/[0.07] px-3 py-1.5 hover:bg-[#2E324D]/15";
   const input = (kind: keyof Attachments, ref: React.RefObject<HTMLInputElement | null>) => (
     <input
       ref={ref}
@@ -74,7 +74,7 @@ export function AttachmentPicker({ value, onChange }: { value: Attachments; onCh
                 <FileText size={14} className="text-gray-400 shrink-0" />
                 <span className="flex-1 min-w-0 truncate">{f.name}</span>
                 <span className="text-[11px] text-gray-500 shrink-0">{fileSize(f.size)}</span>
-                <button type="button" onClick={() => remove("reports", f)} className="p-1 text-gray-400 hover:text-[#EC3338]" aria-label={`Remove ${f.name}`}>
+                <button type="button" onClick={() => remove("reports", f)} className="p-1 text-gray-500 bg-gray-100 hover:bg-red-100 hover:text-[#EC3338]" aria-label={`Remove ${f.name}`}>
                   <X size={14} />
                 </button>
               </li>

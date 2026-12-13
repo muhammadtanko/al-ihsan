@@ -28,7 +28,10 @@ export type ScreenId =
   | "approved-claims"
   | "audit"
   | "activities"
-  | "reports";
+  | "reports"
+  | "payments"
+  | "documents"
+  | "price-list";
 
 export type UserStatus = "Active" | "On leave" | "Disabled";
 
@@ -84,6 +87,7 @@ export interface ApprovedCode {
   kad: string;
   phone: string;
   dx: string;
+  clinicalInvestigation: string | null; // findings and tests done so far, supporting the request
   proc: string; // the approved investigations
   items: RequestItem[];
   plan: string;
@@ -182,6 +186,7 @@ export interface CodeSummary {
   name: string;
   kad: string;
   dx: string;
+  clinicalInvestigation: string | null; // findings and tests done so far, supporting the request
   proc: string;
   status: "Approved" | "Rejected";
   code: string | null;
@@ -287,6 +292,7 @@ export interface Enrollee {
   dateOfBirth: string | null;
   gender: string | null;
   maritalStatus: string | null;
+  nin: string | null; // National Identification Number, when the person gave one
   kinName: string | null;
   kinRelationship: string | null;
   kinPhone: string | null;
@@ -318,8 +324,19 @@ export interface RequestItem {
   id: string;
   investigationId: string | null; // from the price list; null when typed by hand
   name: string;
-  status: "Pending" | "Approved" | "Rejected";
+  status: "Pending" | "Approved" | "Rejected" | "Reconsideration";
   reason: string | null;
+  round: number; // how many times it has been sent back for reconsideration
+  final: boolean; // a rejection that can't be sent back again
+  notes: RequestNote[]; // the facility's extra clinical notes and the officer's decisions, oldest first
+}
+
+export interface RequestNote {
+  id: number;
+  kind: "Facility notes" | "Reconsideration decision";
+  text: string;
+  by: string;
+  at: string;
 }
 
 export interface CodeRequest {
@@ -330,6 +347,7 @@ export interface CodeRequest {
   kad: string;
   phone: string;
   dx: string;
+  clinicalInvestigation: string | null; // findings and tests done so far, supporting the request
   proc: string;
   planId: string;
   refId: string;
@@ -369,7 +387,7 @@ export interface Investigation {
   id: string;
   service: string;
   category: string;
-  baseline: number;
+  baseline: number | null; // internal; only people who manage prices receive it
   approved: number;
 }
 
@@ -462,6 +480,7 @@ export interface NewRequestForm {
   kad: string;
   phone: string;
   dx: string;
+  clinicalInvestigation: string;
   items: { investigationId?: string; name: string }[];
   planId: string;
   refId: string;

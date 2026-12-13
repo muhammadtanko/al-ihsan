@@ -40,6 +40,7 @@ export default function EnrollmentPage() {
       required(form.personal.dateOfBirth, "Date of birth", e, "dateOfBirth");
       required(form.personal.gender, "Gender", e, "gender");
       required(form.personal.maritalStatus, "Marital status", e, "maritalStatus");
+      if (form.personal.nin && !/^\d{11}$/.test(form.personal.nin)) e.nin = "A NIN has 11 digits. Leave it blank if you don't have it.";
     } else if (step === 2) {
       required(form.contact.email, "Email address", e, "email");
       if (form.contact.email && !/\S+@\S+\.\S+/.test(form.contact.email)) e.email = "Enter a valid email address.";
@@ -171,7 +172,7 @@ export default function EnrollmentPage() {
               type="button"
               onClick={back}
               disabled={step === 1}
-              className="flex items-center gap-1 px-5 py-2.5 rounded-lg border border-gray-300 font-medium text-gray-600 disabled:opacity-40 hover:bg-gray-50"
+              className="flex items-center gap-1 px-5 py-2.5 rounded-lg border border-gray-300 bg-gray-100 font-medium text-gray-700 disabled:opacity-40 hover:bg-gray-200"
             >
               <ChevronLeft size={18} /> Back
             </button>

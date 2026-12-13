@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 import { useConsoleData } from "../data/ConsoleDataContext";
 import { transactionsQuery, useTransactionsReport, type TransactionsFilters } from "../data/hooks";
 import { periodLabel, periodRange, shiftPeriod, startOfPeriod, type PeriodMode } from "../data/period";
@@ -23,6 +23,7 @@ import {
 } from "../components/blueprint";
 import type { NewTransactionForm } from "../types";
 import { SearchFilter, useDebounced } from "../components/Filters";
+import { ExportMenu, type ExportFormat } from "../components/ExportMenu";
 
 const EMPTY_FORM: NewTransactionForm = { who: "", amount: "", type: "Premium" };
 
@@ -72,7 +73,7 @@ function RecordTransactionDialog({ open, onClose }: { open: boolean; onClose: ()
         </Field>
       </div>
       <DialogActions>
-        <button onClick={onClose} className="text-sm text-gray-500 px-3 py-2 hover:underline">
+        <button onClick={onClose} className="text-sm font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 px-3 py-2">
           Cancel
         </button>
         <Button variant="primary" onClick={submit} loading={saving}>
@@ -119,7 +120,7 @@ function Segmented<T extends string>({
             aria-pressed={value === o.value}
             onClick={() => onChange(o.value)}
             className={`px-3.5 py-1.5 text-sm font-semibold border-r border-[#2E324D]/20 last:border-r-0 ${
-              value === o.value ? "bg-[#2E324D] text-white" : "bg-white text-[#2E324D] hover:bg-black/5"
+              value === o.value ? "bg-[#2E324D] text-white" : "bg-[#2E324D]/[0.07] text-[#2E324D] hover:bg-[#2E324D]/15"
             }`}
           >
             {o.label}
@@ -182,11 +183,11 @@ export default function TransactionsPage() {
   const currentStart = mode === "all" ? null : startOfPeriod(mode, new Date());
   const atCurrent = !currentStart || start.getTime() >= currentStart.getTime();
 
-  const exportCsv = async () => {
+  const exportReport = async (format: ExportFormat) => {
     setExporting(true);
     try {
-      await http.download(transactionsQuery(filters, "csv"), "transactions.csv");
-      toast("Report exported — check your downloads.");
+      await http.download(transactionsQuery(filters, format), `transactions.${format}`);
+      toast(`${format.toUpperCase()} exported — check your downloads.`);
     } catch (err) {
       toast(errorMessage(err));
     } finally {
@@ -202,9 +203,7 @@ export default function TransactionsPage() {
         description="Money in from self-enrollment premiums, and money out to facilities for paid claims. Premiums confirm via gateway webhook, never the browser redirect. Filter by period and direction, then export the report."
         action={
           <div className="flex gap-2">
-            <Button onClick={exportCsv} disabled={exporting || !data || rows.length === 0}>
-              <Download size={15} /> {exporting ? "Exporting…" : "Export CSV"}
-            </Button>
+            <ExportMenu busy={exporting} disabled={!data || rows.length === 0} onExport={(f) => void exportReport(f)} />
             <Button variant="primary" onClick={() => setOpen(true)}>
               + Record transaction
             </Button>
@@ -223,7 +222,7 @@ export default function TransactionsPage() {
                 <button
                   type="button"
                   onClick={() => setStart((s) => shiftPeriod(mode, s, -1))}
-                  className="p-2 border border-[#2E324D]/20 bg-white hover:bg-black/5"
+                  className="p-2 border border-[#2E324D]/20 bg-[#2E324D]/[0.07] hover:bg-[#2E324D]/15"
                   aria-label={`Previous ${mode}`}
                 >
                   <ChevronLeft size={16} />
@@ -235,7 +234,7 @@ export default function TransactionsPage() {
                   type="button"
                   onClick={() => setStart((s) => shiftPeriod(mode, s, 1))}
                   disabled={atCurrent}
-                  className="p-2 border border-[#2E324D]/20 bg-white hover:bg-black/5 disabled:opacity-40 disabled:hover:bg-white"
+                  className="p-2 border border-[#2E324D]/20 bg-[#2E324D]/[0.07] hover:bg-[#2E324D]/15 disabled:opacity-40 disabled:hover:bg-[#2E324D]/[0.07]"
                   aria-label={`Next ${mode}`}
                 >
                   <ChevronRight size={16} />

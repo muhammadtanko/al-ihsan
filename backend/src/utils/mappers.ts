@@ -7,6 +7,7 @@ import type {
   ClaimInvestigation,
   CodeRequest,
   CodeRequestItem,
+  CodeRequestNote,
   Delivery,
   Enrollee,
   Facility,
@@ -79,6 +80,7 @@ export const enrolleeDto = (e: EnrolleeRow) => ({
   dateOfBirth: e.dateOfBirth,
   gender: e.gender,
   maritalStatus: e.maritalStatus,
+  nin: e.nin,
   kinName: e.kinName,
   kinRelationship: e.kinRelationship,
   kinPhone: e.kinPhone,
@@ -100,21 +102,25 @@ export const enrolleeDto = (e: EnrolleeRow) => ({
   createdAt: e.createdAt,
 });
 
-export const requestItemDto = (i: CodeRequestItem) => ({
+export const requestItemDto = (i: CodeRequestItem & { notes?: CodeRequestNote[] }) => ({
   id: i.id,
   investigationId: i.investigationId,
   name: i.name,
-  status: i.status as "Pending" | "Approved" | "Rejected",
+  status: i.status as "Pending" | "Approved" | "Rejected" | "Reconsideration",
   reason: i.reason,
+  round: i.round, // times it has been sent back for reconsideration
+  final: i.final, // a rejection that can't be sent back again
+  notes: (i.notes ?? []).map((n) => ({ id: n.id, kind: n.kind, text: n.text, by: n.by, at: n.createdAt })),
 });
 
-export const requestDto = (r: CodeRequest & { items: CodeRequestItem[] }) => ({
+export const requestDto = (r: CodeRequest & { items: (CodeRequestItem & { notes?: CodeRequestNote[] })[] }) => ({
   items: r.items.map(requestItemDto),
   id: r.id,
   name: r.name,
   kad: r.kad,
   phone: r.phone,
   dx: r.dx,
+  clinicalInvestigation: r.clinicalInvestigation,
   proc: r.proc,
   planId: r.planId,
   refId: r.refFacilityId,
@@ -174,11 +180,12 @@ export const userDto = (u: User) => {
   };
 };
 
-export const investigationDto = (i: Investigation) => ({
+// The baseline price is internal: only people who manage the price list get it.
+export const investigationDto = (i: Investigation, withBaseline = true) => ({
   id: i.id,
   category: i.category,
   service: i.service,
-  baseline: i.baseline,
+  baseline: withBaseline ? i.baseline : null,
   approved: i.approved,
 });
 

@@ -50,7 +50,7 @@ export function useEnrollmentFacilities() {
 export function submitEnrollment(form: EnrollmentFormState): Promise<EnrollmentResult> {
   const { personal, contact, nextOfKin, card } = form;
   const details = {
-    personal: { ...personal, middleName: personal.middleName.trim() || undefined },
+    personal: { ...personal, middleName: personal.middleName.trim() || undefined, nin: personal.nin || undefined },
     contact,
     nextOfKin,
     planId: form.planId,

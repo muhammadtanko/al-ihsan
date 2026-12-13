@@ -1,8 +1,7 @@
 import { useState } from "react";
-import { Download } from "lucide-react";
 import { errorMessage, http } from "../../lib/http";
 import { useToast } from "./Toast";
-import { Button } from "./blueprint";
+import { ExportMenu, type ExportFormat } from "./ExportMenu";
 
 export type ExportDataset =
   | "requests"
@@ -14,15 +13,19 @@ export type ExportDataset =
   | "investigations"
   | "deliveries"
   | "reviewers"
-  | "access";
+  | "access"
+  | "payments-due"
+  | "payment-claims"
+  | "payments-made"
+  | "documents";
 
-// Downloads a dataset as CSV. Pass `ids` to export exactly the rows on screen
-// (filters and search applied); leave it out for everything.
+// Downloads a dataset as a CSV or a PDF. Pass `ids` to export exactly the rows on
+// screen (filters and search applied); leave it out for everything.
 export function ExportButton({
   dataset,
   ids,
   filters,
-  label = "Export CSV",
+  label = "Export",
   params,
 }: {
   dataset: ExportDataset;
@@ -34,11 +37,11 @@ export function ExportButton({
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
 
-  const run = async () => {
+  const run = async (format: ExportFormat) => {
     setBusy(true);
     try {
-      await http.download(`/export/${dataset}`, `${dataset}.csv`, { ids, params, filters: filters?.slice(0, 300) || undefined });
-      toast("Report exported — check your downloads.");
+      await http.download(`/export/${dataset}?format=${format}`, `${dataset}.${format}`, { ids, params, filters: filters?.slice(0, 300) || undefined });
+      toast(`${format.toUpperCase()} exported — check your downloads.`);
     } catch (err) {
       toast(errorMessage(err));
     } finally {
@@ -46,9 +49,5 @@ export function ExportButton({
     }
   };
 
-  return (
-    <Button onClick={run} loading={busy} disabled={ids !== undefined && ids.length === 0}>
-      {!busy && <Download size={15} />} {busy ? "Exporting…" : label}
-    </Button>
-  );
+  return <ExportMenu label={label} busy={busy} disabled={ids !== undefined && ids.length === 0} onExport={(f) => void run(f)} />;
 }

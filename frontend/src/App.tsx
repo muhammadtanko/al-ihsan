@@ -45,6 +45,9 @@ import InvestigationsAdminPage from "./console/pages/InvestigationsAdminPage";
 import AccessControlPage from "./console/pages/AccessControlPage";
 import ActivitiesPage from "./console/pages/ActivitiesPage";
 import ReportsPage from "./console/pages/ReportsPage";
+import PriceListPage from "./console/pages/PriceListPage";
+import PaymentsPage from "./console/pages/PaymentsPage";
+import DocumentsPage from "./console/pages/DocumentsPage";
 import ApprovedClaimsPage from "./console/pages/ApprovedClaimsPage";
 import AuditPage from "./console/pages/AuditPage";
 
@@ -232,6 +235,30 @@ function App() {
                 element={
                   <ConsoleRoleRoute screen="activities">
                     <ActivitiesPage />
+                  </ConsoleRoleRoute>
+                }
+              />
+              <Route
+                path="documents"
+                element={
+                  <ConsoleRoleRoute screen="documents">
+                    <DocumentsPage />
+                  </ConsoleRoleRoute>
+                }
+              />
+              <Route
+                path="payments"
+                element={
+                  <ConsoleRoleRoute screen="payments">
+                    <PaymentsPage />
+                  </ConsoleRoleRoute>
+                }
+              />
+              <Route
+                path="price-list"
+                element={
+                  <ConsoleRoleRoute screen="price-list">
+                    <PriceListPage />
                   </ConsoleRoleRoute>
                 }
               />

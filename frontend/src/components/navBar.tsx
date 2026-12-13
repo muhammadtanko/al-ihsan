@@ -78,7 +78,7 @@ export const NavBar = () => {
               </Link>
               <button
                 onClick={handleLogout}
-                className="flex items-center gap-1 text-[#EC3338] hover:text-[#ff575c] transition-colors"
+                className="flex items-center gap-1 text-[#EC3338] bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-lg font-semibold transition-colors"
               >
                 <LogOut size={18} /> Logout
               </button>
@@ -101,7 +101,7 @@ export const NavBar = () => {
         {/* Mobile Menu Button */}
         <button
           onClick={() => setIsOpen(!isOpen)}
-          className="md:hidden focus:outline-none"
+          className="md:hidden focus:outline-none bg-gray-100 hover:bg-gray-200 p-1.5 rounded-lg"
         >
           {isOpen ? <X size={28} /> : <Menu size={28} />}
         </button>
@@ -147,7 +147,7 @@ export const NavBar = () => {
                 </Link>
                 <button
                   onClick={handleLogout}
-                  className="flex items-center gap-1 text-[#EC3338]"
+                  className="flex items-center gap-1 text-[#EC3338] bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-lg font-semibold"
                 >
                   <LogOut size={18} /> Logout
                 </button>

@@ -82,15 +82,15 @@ const enrollees = [
   { id: "E8", name: "Blessing Eze", kad: "KAD-104-2903", phone: "0813 555 8845", planId: "P3", status: "Active", enrolledAt: daysFromNow(-95), expiresAt: daysFromNow(270) },
 ];
 
-type Req = { id: string; name: string; kad: string; phone: string; dx: string; proc: string; planId: string; ref: string; recv: string; status: string; code: string | null; reason: string | null; createdBy: string; createdAt: string; reviewedBy: string | null; reviewedAt: string | null; sent: string };
+type Req = { id: string; name: string; kad: string; phone: string; dx: string; clinicalInvestigation: string; proc: string; planId: string; ref: string; recv: string; status: string; code: string | null; reason: string | null; createdBy: string; createdAt: string; reviewedBy: string | null; reviewedAt: string | null; sent: string };
 const requests: Req[] = [
-  { id: "CR-1023", name: "Sarah Musa", kad: "KAD-108-7719", phone: "0810 555 4471", dx: "Threatened abortion, 14 weeks", proc: "Obstetric ultrasound + admission", planId: "P1", ref: "F5", recv: "F1", status: "Pending", code: null, reason: null, createdBy: "S. Bello (Desk Officer)", createdAt: "Aug 1, 08:41", reviewedBy: null, reviewedAt: null, sent: "Not sent" },
-  { id: "CR-1022", name: "Peter Audu", kad: "KAD-101-0934", phone: "0809 555 7742", dx: "Suspected typhoid fever", proc: "Widal test + blood culture", planId: "P1", ref: "F3", recv: "F2", status: "Pending", code: null, reason: null, createdBy: "R. Adeyemi (Desk Officer)", createdAt: "Aug 1, 08:05", reviewedBy: null, reviewedAt: null, sent: "Not sent" },
-  { id: "CR-1021", name: "Blessing Eze", kad: "KAD-104-2903", phone: "0813 555 8845", dx: "Right inguinal hernia", proc: "Herniorrhaphy", planId: "P3", ref: "F3", recv: "F4", status: "Under Review", code: null, reason: null, createdBy: "S. Bello (Desk Officer)", createdAt: "Jul 31, 16:20", reviewedBy: "Dr. M. Hassan", reviewedAt: null, sent: "Not sent" },
-  { id: "CR-1020", name: "Musa Garba", kad: "KAD-105-4402", phone: "0808 555 1190", dx: "Severe malaria with anaemia", proc: "Admission + IV artesunate", planId: "P2", ref: "F5", recv: "F2", status: "Approved", code: "000468", reason: null, createdBy: "R. Adeyemi (Desk Officer)", createdAt: "Jul 31, 11:52", reviewedBy: "Dr. L. Yusuf", reviewedAt: "Jul 31, 13:10", sent: "Not sent" },
-  { id: "CR-1019", name: "Ibrahim Kalu", kad: "KAD-099-8817", phone: "0806 555 3358", dx: "Chronic lower back pain", proc: "MRI scan (lumbar spine)", planId: "P2", ref: "F3", recv: "F6", status: "Rejected", code: null, reason: "Requested investigation is not covered under Informal Sector Basic; refer for physiotherapy assessment first.", createdBy: "S. Bello (Desk Officer)", createdAt: "Jul 29, 10:33", reviewedBy: "Dr. M. Hassan", reviewedAt: "Jul 29, 12:05", sent: "Sent — manual" },
-  { id: "CR-1018", name: "Amina Sadiq", kad: "KAD-102-1187", phone: "0812 555 3307", dx: "Prolonged obstructed labour", proc: "Emergency caesarean section", planId: "P2", ref: "F5", recv: "F4", status: "Approved", code: "000467", reason: null, createdBy: "R. Adeyemi (Desk Officer)", createdAt: "Jul 28, 04:18", reviewedBy: "Dr. M. Hassan", reviewedAt: "Jul 28, 04:41", sent: "Sent — manual" },
-  { id: "CR-1017", name: "Hauwa Ibrahim", kad: "KAD-104-2271", phone: "0803 555 0114", dx: "Acute appendicitis", proc: "Appendectomy", planId: "P1", ref: "F3", recv: "F1", status: "Approved", code: "000466", reason: null, createdBy: "S. Bello (Desk Officer)", createdAt: "Jul 26, 09:14", reviewedBy: "Dr. M. Hassan", reviewedAt: "Jul 26, 10:02", sent: "Sent — manual" },
+  { id: "CR-1023", name: "Sarah Musa", kad: "KAD-108-7719", phone: "0810 555 4471", dx: "Threatened abortion, 14 weeks", clinicalInvestigation: "Abdominal pain with spotting. BP 110/70, pulse 92. Bedside scan: viable fetus, small subchorionic bleed.", proc: "Obstetric ultrasound + admission", planId: "P1", ref: "F5", recv: "F1", status: "Pending", code: null, reason: null, createdBy: "S. Bello (Desk Officer)", createdAt: "Aug 1, 08:41", reviewedBy: null, reviewedAt: null, sent: "Not sent" },
+  { id: "CR-1022", name: "Peter Audu", kad: "KAD-101-0934", phone: "0809 555 7742", dx: "Suspected typhoid fever", clinicalInvestigation: "Fever for 6 days, malaise, abdominal tenderness. Temp 39.1°C. Malaria test negative.", proc: "Widal test + blood culture", planId: "P1", ref: "F3", recv: "F2", status: "Pending", code: null, reason: null, createdBy: "R. Adeyemi (Desk Officer)", createdAt: "Aug 1, 08:05", reviewedBy: null, reviewedAt: null, sent: "Not sent" },
+  { id: "CR-1021", name: "Blessing Eze", kad: "KAD-104-2903", phone: "0813 555 8845", dx: "Right inguinal hernia", clinicalInvestigation: "Reducible bulge in the right groin for 8 months, worse on standing. No obstruction. Examination by surgeon.", proc: "Herniorrhaphy", planId: "P3", ref: "F3", recv: "F4", status: "Under Review", code: null, reason: null, createdBy: "S. Bello (Desk Officer)", createdAt: "Jul 31, 16:20", reviewedBy: "Dr. M. Hassan", reviewedAt: null, sent: "Not sent" },
+  { id: "CR-1020", name: "Musa Garba", kad: "KAD-105-4402", phone: "0808 555 1190", dx: "Severe malaria with anaemia", clinicalInvestigation: "Temp 39.6°C, pallor, jaundice. Malaria rapid test positive. Hb 5.8 g/dL.", proc: "Admission + IV artesunate", planId: "P2", ref: "F5", recv: "F2", status: "Approved", code: "000468", reason: null, createdBy: "R. Adeyemi (Desk Officer)", createdAt: "Jul 31, 11:52", reviewedBy: "Dr. L. Yusuf", reviewedAt: "Jul 31, 13:10", sent: "Not sent" },
+  { id: "CR-1019", name: "Ibrahim Kalu", kad: "KAD-099-8817", phone: "0806 555 3358", dx: "Chronic lower back pain", clinicalInvestigation: "Back pain for 5 months, no leg weakness. X-ray lumbar spine: normal. Not improving on analgesics.", proc: "MRI scan (lumbar spine)", planId: "P2", ref: "F3", recv: "F6", status: "Rejected", code: null, reason: "Requested investigation is not covered under Informal Sector Basic; refer for physiotherapy assessment first.", createdBy: "S. Bello (Desk Officer)", createdAt: "Jul 29, 10:33", reviewedBy: "Dr. M. Hassan", reviewedAt: "Jul 29, 12:05", sent: "Sent — manual" },
+  { id: "CR-1018", name: "Amina Sadiq", kad: "KAD-102-1187", phone: "0812 555 3307", dx: "Prolonged obstructed labour", clinicalInvestigation: "In labour 28 hours, foetal heart rate falling to 90/min, cervix 6 cm, no progress. Examined by the obstetrician.", proc: "Emergency caesarean section", planId: "P2", ref: "F5", recv: "F4", status: "Approved", code: "000467", reason: null, createdBy: "R. Adeyemi (Desk Officer)", createdAt: "Jul 28, 04:18", reviewedBy: "Dr. M. Hassan", reviewedAt: "Jul 28, 04:41", sent: "Sent — manual" },
+  { id: "CR-1017", name: "Hauwa Ibrahim", kad: "KAD-104-2271", phone: "0803 555 0114", dx: "Acute appendicitis", clinicalInvestigation: "Right iliac fossa pain with vomiting for 2 days. Temp 38.2°C, WBC 15.4. Ultrasound: inflamed appendix.", proc: "Appendectomy", planId: "P1", ref: "F3", recv: "F1", status: "Approved", code: "000466", reason: null, createdBy: "S. Bello (Desk Officer)", createdAt: "Jul 26, 09:14", reviewedBy: "Dr. M. Hassan", reviewedAt: "Jul 26, 10:02", sent: "Sent — manual" },
 ];
 
 type Clm = { id: string; name: string; kad: string; fac: string; dx: string; amount: number; linked: string; status: string; reason: string | null; docs: [string, string][]; submittedBy: string; date: string; reviewedBy: string | null; reviewedAt: string | null };
@@ -152,9 +152,11 @@ async function main() {
 
   // Wipe in dependency order.
   await prisma.activity.deleteMany(); // their file records go with them
+  await prisma.staffDocument.deleteMany(); // their files and recipients go with them
   await prisma.claimDocument.deleteMany();
   await prisma.claimInvestigation.deleteMany();
   await prisma.claim.deleteMany();
+  await prisma.payment.deleteMany();
   await prisma.codeRequest.deleteMany(); // their items go with them
   await prisma.transaction.deleteMany(); // before enrollees: payments point at them
   await prisma.enrollee.deleteMany();
@@ -244,6 +246,23 @@ async function main() {
     });
   }
 
+  // Claims that are already paid belong to a payment, so the payment history isn't empty.
+  const paid = claims.filter((c) => c.status === "Paid");
+  for (const [i, c] of paid.entries()) {
+    const id = `PAY-${i + 1}`;
+    await prisma.payment.create({
+      data: {
+        id,
+        facilityId: c.fac,
+        amount: c.amount,
+        claimCount: 1,
+        paidBy: "K. Suleiman",
+        paidAt: at(transactions.find((t) => t.who.includes(`(${c.id})`))?.date ?? c.reviewedAt ?? c.date),
+      },
+    });
+    await prisma.claim.update({ where: { id: c.id }, data: { paymentId: id } });
+  }
+
   await prisma.investigation.createMany({
     data: pricing.categories.flatMap((category, ci) =>
       category.items.map((item, ii) => ({
@@ -292,6 +311,7 @@ async function main() {
       { key: "CR", value: 1023 },
       { key: "CL", value: 3006 },
       { key: "code", value: 468 },
+      { key: "PAY", value: paid.length },
     ],
   });
 

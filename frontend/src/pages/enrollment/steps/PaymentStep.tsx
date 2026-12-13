@@ -26,7 +26,7 @@ function CopyValue({ label, value, mono = false }: { label: string; value: strin
       <button
         type="button"
         onClick={copy}
-        className="inline-flex items-center gap-1 shrink-0 text-xs font-semibold text-[#2E324D] border border-gray-300 rounded-md px-2.5 py-1.5 hover:bg-gray-50"
+        className="inline-flex items-center gap-1 shrink-0 text-xs font-semibold text-[#2E324D] border border-gray-300 bg-gray-100 rounded-md px-2.5 py-1.5 hover:bg-gray-200"
         aria-label={`Copy ${label}`}
       >
         {copied ? <Check size={13} className="text-[#5d7416]" /> : <Copy size={13} />}
@@ -68,7 +68,7 @@ export function PaymentStep({
           type="button"
           onClick={() => onMethodChange("card")}
           className={`flex items-center justify-center gap-2 p-3.5 rounded-lg border-2 font-semibold text-sm transition-all ${
-            method === "card" ? "border-[#A8D235] bg-[#A8D235]/5 text-[#2E324D]" : "border-gray-200 text-gray-500"
+            method === "card" ? "border-[#A8D235] bg-[#A8D235]/5 text-[#2E324D]" : "border-gray-200 bg-gray-50 text-gray-500"
           }`}
         >
           <CreditCard size={18} /> Debit/Credit Card
@@ -77,7 +77,7 @@ export function PaymentStep({
           type="button"
           onClick={() => onMethodChange("transfer")}
           className={`flex items-center justify-center gap-2 p-3.5 rounded-lg border-2 font-semibold text-sm transition-all ${
-            method === "transfer" ? "border-[#A8D235] bg-[#A8D235]/5 text-[#2E324D]" : "border-gray-200 text-gray-500"
+            method === "transfer" ? "border-[#A8D235] bg-[#A8D235]/5 text-[#2E324D]" : "border-gray-200 bg-gray-50 text-gray-500"
           }`}
         >
           <Building2 size={18} /> Bank Transfer

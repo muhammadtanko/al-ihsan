@@ -14,6 +14,7 @@ export interface PersonalInfo {
   dateOfBirth: string;
   gender: Gender | "";
   maritalStatus: MaritalStatus | "";
+  nin: string; // National Identification Number — optional, 11 digits when given
 }
 
 export interface ContactInfo {
@@ -55,7 +56,7 @@ export interface EnrollmentResult {
 
 export const EMPTY_FORM: EnrollmentFormState = {
   photo: null,
-  personal: { firstName: "", lastName: "", middleName: "", dateOfBirth: "", gender: "", maritalStatus: "" },
+  personal: { firstName: "", lastName: "", middleName: "", dateOfBirth: "", gender: "", maritalStatus: "", nin: "" },
   contact: { email: "", phone: "", address: "", lga: "" },
   nextOfKin: { fullName: "", relationship: "", phone: "" },
   planId: "",

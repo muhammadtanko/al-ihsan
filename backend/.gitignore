@@ -11,3 +11,6 @@ uploads/enrollees/*
 !uploads/activities/
 uploads/activities/*
 !uploads/activities/.gitkeep
+!uploads/documents/
+uploads/documents/*
+!uploads/documents/.gitkeep

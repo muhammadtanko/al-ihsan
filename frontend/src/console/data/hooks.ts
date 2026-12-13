@@ -50,7 +50,7 @@ export interface ApprovedClaimsFilters {
   q?: string;
 }
 
-export function approvedClaimsQuery(filters: ApprovedClaimsFilters, format?: "csv"): string {
+export function approvedClaimsQuery(filters: ApprovedClaimsFilters, format?: "csv" | "pdf"): string {
   const params = new URLSearchParams();
   if (filters.from) params.set("from", filters.from);
   if (filters.to) params.set("to", filters.to);
@@ -81,7 +81,7 @@ export interface TransactionsFilters {
   q?: string;
 }
 
-export function transactionsQuery(filters: TransactionsFilters, format?: "csv"): string {
+export function transactionsQuery(filters: TransactionsFilters, format?: "csv" | "pdf"): string {
   const params = new URLSearchParams();
   if (filters.from) params.set("from", filters.from);
   if (filters.to) params.set("to", filters.to);
