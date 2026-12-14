@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { createApp } from "../app";
-import { connectDb, disconnectDb } from "../connections/prisma.conn";
+import { connectDb, disconnectDb, prisma } from "../connections/prisma.conn";
 import { computeKpi } from "../utils/reviewer-kpi";
 
 const PASSWORD = process.env.SEED_PASSWORD ?? "Console123!";
@@ -55,6 +55,19 @@ before(async () => {
     throw new Error("Refusing to run: DATABASE_URL must name a database ending in _test");
   }
   await connectDb();
+  // Claims can only cover what a code approved, so give the demo code 000466 the price-list
+  // investigations the claim tests bill, plus one that isn't on the price list.
+  const approved = [["INV-7-1", "FBC"], ["INV-7-2", "INV-7-2"], ["INV-5-3", "Thorax"], [null, "Home physiotherapy"]] as const;
+  await prisma.codeRequestItem.createMany({
+    data: approved.map(([investigationId, name], i) => ({
+      id: `CR-1017-IT-${i + 2}`,
+      requestId: "CR-1017",
+      position: i + 1,
+      investigationId,
+      name,
+      status: "Approved",
+    })),
+  });
   server = createApp().listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -487,6 +500,19 @@ describe("claim flow: facility -> medical officer -> admin pays", () => {
     assert.equal(c.dx, "FBC, Thorax");
     assert.deepEqual(items.map((i) => i.amount), [2625, 4000]);
     assert.equal(c.amount, 6625);
+  });
+
+  it("a facility can't add an investigation that wasn't approved on the code", async () => {
+    const fac = await login("portal@alihsan.example");
+    const post = (investigations: object[]) => call("POST", "/claim", { token: fac.token, body: { name: "Add Test", kad: "KAD-104-2271", linked: "000466", investigations } });
+    assert.equal((await post([{ investigationId: "INV-1-1" }])).status, 400); // never requested on this code
+    assert.equal((await post([{ itemId: "CR-1018-IT-1", amount: 100 }])).status, 400); // another request's item
+    assert.equal((await post([{ investigationId: "INV-7-1" }, { itemId: "CR-1017-IT-2" }])).status, 400); // the same line twice
+    assert.equal((await post([{ itemId: "CR-1017-IT-5" }])).status, 400); // no set price, no amount
+    const typed = await post([{ itemId: "CR-1017-IT-5", amount: 1500 }]);
+    assert.equal(typed.status, 201);
+    assert.equal(typed.body.payLoad.dx, "Home physiotherapy");
+    assert.equal(typed.body.payLoad.amount, 1500);
   });
 
   it("a facility sees only the approved codes it receives, and can't link anyone else's", async () => {

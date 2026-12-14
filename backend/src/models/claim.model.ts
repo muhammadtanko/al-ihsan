@@ -15,11 +15,15 @@ export const newClaimSchema = z.object({
       (v) => (typeof v === "string" ? JSON.parse(v) : v),
       z
         .array(
-          z.object({
-            investigationId: z.string().min(1),
-            // Defaults to the KADCHMA approved price when omitted.
-            amount: positiveInt.optional(),
-          }),
+          z
+            .object({
+              // Which approved line on the code: by its item id, or by price-list entry.
+              itemId: z.string().min(1).optional(),
+              investigationId: z.string().min(1).optional(),
+              // Defaults to the KADCHMA approved price; required for items that aren't on the price list.
+              amount: positiveInt.optional(),
+            })
+            .refine((row) => row.itemId || row.investigationId, { message: "Each line needs an investigation" }),
         )
         .min(1, "Add at least one investigation"),
     ),

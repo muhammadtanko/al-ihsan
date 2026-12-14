@@ -3,21 +3,14 @@ import { Trash2 } from "lucide-react";
 import { useConsoleData } from "../data/ConsoleDataContext";
 import { useToast } from "./Toast";
 import { fmtDay, fmtN } from "../data/utils";
-import { Button, DialogActions, DialogTitle, Field, Modal, Select } from "./blueprint";
+import { Button, DialogActions, DialogTitle, Field, Modal } from "./blueprint";
 import { useFormValidation } from "./useFormValidation";
 import { Info } from "./dialogs";
 import type { ApprovedCode, NewClaimInvestigationRow } from "../types";
 import { RequestItems } from "./RequestItems";
 
-let rowSeq = 0;
-const newRow = (investigationId: string, amount: string): NewClaimInvestigationRow => ({
-  id: `row-${++rowSeq}`,
-  investigationId,
-  amount,
-});
-
 // A claim is always raised against an approved code, so the code and the enrollee it
-// was issued for arrive filled in; the facility adds what was done and what it costs.
+// was issued for arrive filled in, with the approved investigations; the facility confirms what each costs.
 export function ClaimFormModal({ code, onClose }: { code: ApprovedCode | null; onClose: () => void }) {
   return (
     <Modal open={!!code} onClose={onClose} width="640px">
@@ -29,31 +22,25 @@ export function ClaimFormModal({ code, onClose }: { code: ApprovedCode | null; o
 function ClaimForm({ code, onClose }: { code: ApprovedCode; onClose: () => void }) {
   const { investigations, submitClaim } = useConsoleData();
   const { toast } = useToast();
-  // Starts with the investigations approved on the code, at the approved price.
+  // Exactly the investigations approved on the code. A line can be taken off, but none can be added.
   const [rows, setRows] = useState<NewClaimInvestigationRow[]>(() =>
-    code.items.flatMap((item) => {
-      const inv = item.status === "Approved" ? investigations.find((i) => i.id === item.investigationId) : undefined;
-      return inv ? [newRow(inv.id, String(inv.approved))] : [];
-    }),
+    code.items
+      .filter((item) => item.status === "Approved")
+      .map((item) => {
+        const inv = investigations.find((i) => i.id === item.investigationId);
+        return { id: item.id, investigationId: item.investigationId, name: inv?.service ?? item.name, amount: inv ? String(inv.approved) : "" };
+      }),
   );
-  const refused = new Set(code.items.filter((i) => i.status === "Rejected").map((i) => i.investigationId));
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
 
   const v = useFormValidation(() => ({
-    investigations: rows.length === 0 ? "Add at least one investigation." : undefined,
+    investigations: rows.length === 0 ? "A claim needs at least one investigation." : undefined,
     amounts: rows.some((r) => !(Number(r.amount) > 0)) ? "Every line needs an amount above zero." : undefined,
   }));
 
-  const addedIds = new Set(rows.map((r) => r.investigationId));
-  const categories = [...new Set(investigations.map((i) => i.category))];
   const total = rows.reduce((a, r) => a + (Number(r.amount.replace(/[^0-9]/g, "")) || 0), 0);
 
-  // Choosing from the list adds the line straight away, at the approved price.
-  const add = (id: string) => {
-    const inv = investigations.find((i) => i.id === id);
-    if (inv) setRows((r) => [...r, newRow(inv.id, String(inv.approved))]);
-  };
   const setAmount = (rowId: string, amount: string) =>
     setRows((r) => r.map((x) => (x.id === rowId ? { ...x, amount } : x)));
   const remove = (rowId: string) => setRows((r) => r.filter((x) => x.id !== rowId));
@@ -99,11 +86,6 @@ function ClaimForm({ code, onClose }: { code: ApprovedCode; onClose: () => void 
       <div className="mt-3">
         <div className="text-[11px] uppercase tracking-wide text-gray-500 mb-0.5">Decision on the requested investigations</div>
         <RequestItems items={code.items} />
-        {code.items.some((i) => i.status === "Approved" && !i.investigationId) && (
-          <p className="text-[11px] text-gray-500 mt-1">
-            Approved items that aren&apos;t on the price list can&apos;t be filled in automatically — add the matching line below.
-          </p>
-        )}
       </div>
 
       <div className="mt-4">
@@ -117,35 +99,13 @@ function ClaimForm({ code, onClose }: { code: ApprovedCode; onClose: () => void 
             </span>
           )}
         </div>
-        <Select
-          className="mt-1.5"
-          invalid={!!v.shown("investigations")}
-          value=""
-          onChange={(e) => add(e.target.value)}
-          aria-label="Add an investigation"
-        >
-          <option value="">+ Add an investigation…</option>
-          {categories.map((category) => (
-            <optgroup key={category} label={category}>
-              {investigations
-                .filter((i) => i.category === category)
-                .map((inv) => (
-                  <option key={inv.id} value={inv.id} disabled={addedIds.has(inv.id) || refused.has(inv.id)}>
-                    {inv.service} — {fmtN(inv.approved)}
-                    {addedIds.has(inv.id) ? " (added)" : refused.has(inv.id) ? " (not approved on this code)" : ""}
-                  </option>
-                ))}
-            </optgroup>
-          ))}
-        </Select>
-
         {rows.length === 0 ? (
           <p
             className={`text-xs mt-3 text-center py-4 border border-dashed ${
               v.shown("investigations") ? "text-[#EC3338] border-[#EC3338] bg-red-50" : "text-gray-500 border-black/10"
             }`}
           >
-            {v.shown("investigations") ?? "No investigations added yet — choose one above. Each starts at the approved price."}
+            No investigations left on this claim. Close this window and open the code again to restore them.
           </p>
         ) : (
           <ul className="mt-3 border border-black/10 divide-y divide-black/5">
@@ -156,14 +116,16 @@ function ClaimForm({ code, onClose }: { code: ApprovedCode; onClose: () => void 
               return (
                 <li key={row.id} className="flex items-start gap-3 px-3 py-2.5">
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium text-[#2E324D] break-words">{inv?.service ?? "—"}</div>
+                    <div className="text-sm font-medium text-[#2E324D] break-words">{row.name}</div>
                     <div className="text-[11px] text-gray-500 mt-0.5">
-                      {inv?.category}
-                      {inv && (
+                      {inv ? (
                         <>
+                          {inv.category}
                           {" · "}approved {fmtN(inv.approved)}
                           {edited && <span className="text-[#b45309]"> · price changed</span>}
                         </>
+                      ) : (
+                        "Not on the price list — enter the amount"
                       )}
                     </div>
                   </div>
@@ -183,14 +145,14 @@ function ClaimForm({ code, onClose }: { code: ApprovedCode; onClose: () => void 
                       value={row.amount}
                       onChange={(e) => setAmount(row.id, e.target.value.replace(/[^0-9]/g, ""))}
                       placeholder="0"
-                      aria-label={`Amount for ${inv?.service ?? "investigation"}`}
+                      aria-label={`Amount for ${row.name}`}
                     />
                   </label>
                   <button
                     type="button"
                     onClick={() => remove(row.id)}
                     className="p-1.5 mt-px text-gray-500 bg-gray-100 hover:bg-red-100 hover:text-[#EC3338] shrink-0"
-                    aria-label={`Remove ${inv?.service ?? "investigation"}`}
+                    aria-label={`Remove ${row.name}`}
                     title="Remove"
                   >
                     <Trash2 size={15} />

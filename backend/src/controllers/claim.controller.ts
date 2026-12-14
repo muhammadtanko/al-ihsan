@@ -50,28 +50,32 @@ class ClaimController {
       if (!facility) throw badRequest("The facility linked to this account no longer exists.");
 
       // A linked authorisation code must be an approved one for this facility.
-      let linked = "—";
-      if (input.linked) {
-        const request = await prisma.codeRequest.findFirst({
-          where: { code: input.linked, status: "Approved", recvFacilityId: facility.id },
-          include: { items: true },
-        });
-        if (!request) throw badRequest("That authorisation code isn't approved for this facility.");
-        linked = `${request.id} / ${request.code}`;
-        // What the medical officer turned down on this code can't be claimed against it.
-        const refused = request.items.find(
-          (item) => (item.status === "Rejected" || item.status === "Reconsideration") && input.investigations.some((r) => r.investigationId === item.investigationId),
-        );
-        if (refused) throw badRequest(`${refused.name} was not approved on code ${request.code}`);
-      }
+      const request = await prisma.codeRequest.findFirst({
+        where: { code: input.linked, status: "Approved", recvFacilityId: facility.id },
+        include: { items: true },
+      });
+      if (!request) throw badRequest("That authorisation code isn't approved for this facility.");
+      const linked = `${request.id} / ${request.code}`;
+
+      // Only what the medical officer approved on the code can be claimed, each once.
+      const used = new Set<string>();
+      const claimed = input.investigations.map((row) => {
+        const item = request.items.find((i) => (row.itemId ? i.id === row.itemId : i.investigationId === row.investigationId));
+        if (!item) throw badRequest(`Only the investigations approved on code ${request.code} can be claimed.`);
+        if (item.status !== "Approved") throw badRequest(`${item.name} was not approved on code ${request.code}`);
+        if (used.has(item.id)) throw badRequest(`${item.name} is listed twice.`);
+        used.add(item.id);
+        return { item, amount: row.amount };
+      });
 
       const prices = await prisma.investigation.findMany({
-        where: { id: { in: input.investigations.map((i) => i.investigationId) } },
+        where: { id: { in: claimed.flatMap(({ item }) => (item.investigationId ? [item.investigationId] : [])) } },
       });
-      const lines = input.investigations.map((row) => {
-        const inv = prices.find((p) => p.id === row.investigationId);
-        if (!inv) throw badRequest(`Unknown investigation: ${row.investigationId}`);
-        return { investigationId: inv.id, name: inv.service, amount: row.amount ?? inv.approved };
+      const lines = claimed.map(({ item, amount }) => {
+        const inv = prices.find((p) => p.id === item.investigationId);
+        const price = amount ?? inv?.approved;
+        if (price === undefined) throw badRequest(`Enter the amount for ${item.name}.`);
+        return { investigationId: inv?.id ?? null, name: inv?.service ?? item.name, amount: price };
       });
 
       const docName = file?.originalname ?? input.doc;

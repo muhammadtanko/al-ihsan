@@ -313,12 +313,12 @@ JSON or `multipart/form-data`:
 | field | |
 | --- | --- |
 | `name`, `kad` | required |
-| `investigations` | required, at least one: `[{ "investigationId": "INV-7-1", "amount"?: int > 0 }]` (JSON string when multipart). Amount defaults to the KADCHMA approved price |
+| `investigations` | required, at least one: `[{ "itemId": "CR-1024-IT-1", "amount"?: int > 0 }]` (JSON string when multipart; `"investigationId"` may be given instead of `itemId`). Only investigations approved on the linked code, each once (`400` otherwise). Amount defaults to the KADCHMA approved price; it is required for an approved item that isn't on the price list |
 | `linked` | **required** authorisation code (e.g. `"000466"`); must be an approved code for this facility (`400` otherwise) — a claim can only be raised against an approved code |
 | `document` | optional file (PDF / PNG / JPG / WebP, ≤ 10 MB) |
 
 → `201` `Claim`.
-Investigations refused on the linked code (rejected by the medical officer) can't be claimed against it (`400`).
+Facilities can't add investigations of their own: what was rejected, is waiting for reconsideration, or was never requested on the code can't be claimed (`400`).
 
 ### `POST /claim/:id/start-review` · `POST /claim/:id/approve` — **page:** `queue` · **role:** administrator or medical-officer
 No body. `start-review` only from `Submitted`; `approve` only from `Under Review` (`409` otherwise). → `Claim`.

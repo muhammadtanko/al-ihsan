@@ -502,8 +502,11 @@ export interface NewTransactionForm {
 }
 
 export interface NewClaimInvestigationRow {
+  // The approved line on the authorisation code that is being claimed.
   id: string;
-  investigationId: string;
+  // Null when the approved investigation isn't on the price list.
+  investigationId: string | null;
+  name: string;
   amount: string;
 }
 

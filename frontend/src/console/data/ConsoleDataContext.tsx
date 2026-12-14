@@ -441,7 +441,7 @@ export function ConsoleDataProvider({ children }: { children: ReactNode }) {
         "investigations",
         JSON.stringify(
           form.investigations.map((row) => ({
-            investigationId: row.investigationId,
+            itemId: row.id,
             amount: Number(row.amount.replace(/[^0-9]/g, "")) || undefined,
           })),
         ),
